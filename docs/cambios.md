@@ -287,7 +287,7 @@ Al final: 531 pruebas y 79 escenas del oráculo (CPU = GPU), todas en verde.
 
 Desde `ff1bd2d` ("moveBody path without boxed doubles"). Es lo que hace falta para un juego de bloques en la vista
 2.5D: un mundo grande que se pica y se construye mientras se juega, sin parar el cuadro. Todo es genérico y está en
-[motor.md](motor.md) (o en [editor.md](editor.md) y [api-agentes.md](api-agentes.md) para el editor). Las medidas son
+[motor.md](motor.md) (o en [editor.md](https://github.com/andyeswong/voxpix/blob/HEAD/docs/editor.md) y [api-agentes.md](https://github.com/andyeswong/voxpix/blob/HEAD/docs/api-agentes.md), en el repo del editor). Las medidas son
 sin navegador ni freno de CPU salvo que se diga; en el navegador con la CPU frenada a 6x, todo sube varias veces, y la
 medida que vale para un juego es la suya.
 
@@ -319,7 +319,7 @@ medida que vale para un juego es la suya.
   p50 8,6 / p95 15,5 / máx 29 a 6 / 12 / ~21 ms a 6x. El máximo sigue por encima de 8. No es el recolector de basura
   (traza de V8 en Edge: 7 de 312 llamadas lentas tienen una pausa dentro, y ninguna bajaría de 8 sin ella): es
   cálculo. Tolerancia conocida. El horneado inicial recorre sin máscaras: hacerlas para todo el mundo de una vez le
-  subía el render de ~1.530 a ~2.650 ms a 6x en un juego (medido por FERN); sin ellas, en Edge a 6x, ~1.500-2.000.
+  subía el render de ~1.530 a ~2.650 ms a 6x en un juego (medido en él); sin ellas, en Edge a 6x, ~1.500-2.000.
   Las máscaras las prepara después un trabajo de la cola, detrás de todo (lo devuelve la primera
   `rebakeChangedJobs`): sin él, las franjas de los primeros cortes las hacían dentro de su plazo.
 - Las luces cerca del jugador que cambian por el mundo también van con el presupuesto cercano (una antorcha recién
@@ -364,7 +364,7 @@ medida que vale para un juego es la suya.
   `addBlock`, `saveSet`...).
 - `iconSheet` / `modelIcon`: la hoja de iconos del set con su índice y la huella de cada icono. Con `outlineColor`, el contorno de un
   color fijo, como el del mundo (`bakeWorld`), para que iconos y mundo casen; sin él, la misma hoja de antes. Ver
-  [Sets de bloques](editor.md#sets-de-bloques).
+  [Sets de bloques](https://github.com/andyeswong/voxpix/blob/HEAD/docs/editor.md#sets-de-bloques).
 
 ### Terreno por semilla
 

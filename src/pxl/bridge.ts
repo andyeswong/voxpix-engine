@@ -1,5 +1,5 @@
 // Integración nativa con pxl (github.com/crsolver/claude-pxl, MIT), el "pixel art como código" que ya usa el
-// equipo (p. ej. arte/maia24-ropa.px.js). Usa su núcleo, que no depende de Node ni del navegador, así que
+// equipo (p. ej. arte/muestra24-ropa.px.js). Usa su núcleo, que no depende de Node ni del navegador, así que
 // sirve igual en la CLI y en la app.
 //
 // - Importar: se evalúa un .px.js con el DSL de pxl y se toma su PALETA (con sus rampas, que en pxl también

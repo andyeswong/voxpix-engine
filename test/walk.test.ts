@@ -1,11 +1,11 @@
-// El walk de MAIA en vóxeles: el pivote se queda en los pies (la condición para darlo por bueno).
+// El walk de la muestra en vóxeles: el pivote se queda en los pies (la condición para darlo por bueno).
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Model, render, type ModelFile } from '../src/core';
 import { walkFrames, WALK_POSES, WALK_FRAME_MS } from '../src/anim/walk';
 
-const maia = Model.fromJSON(JSON.parse(readFileSync('models/maia/maia.json', 'utf8')) as ModelFile);
-const frames = walkFrames(maia);
+const muestra = Model.fromJSON(JSON.parse(readFileSync('models/muestra/muestra.json', 'utf8')) as ModelFile);
+const frames = walkFrames(muestra);
 const BOOTS = 5;                                   // rampa de las botas (Kr)
 const rampOf = (v: number) => Math.floor((v - 1) / 16);
 
@@ -37,7 +37,7 @@ function legOf(m: Model, side: 'L' | 'R'): Model {
   return out;
 }
 
-describe('walk de MAIA en vóxeles', () => {
+describe('walk de la muestra en vóxeles', () => {
   it('8 cuadros de 100 ms, como el walk 2D aprobado', () => {
     expect(frames).toHaveLength(8);
     expect(WALK_POSES).toHaveLength(8);
@@ -52,7 +52,7 @@ describe('walk de MAIA en vóxeles', () => {
   });
 
   it('el apoyo no se desplaza: el centro del suelo, de media en el ciclo, es el del modelo quieto', () => {
-    const base = ground(maia);
+    const base = ground(muestra);
     const cx = frames.reduce((s, f) => s + ground(f).cx, 0) / frames.length;
     const cy = frames.reduce((s, f) => s + ground(f).cy, 0) / frames.length;
     expect(Math.abs(cx - base.cx)).toBeLessThan(0.5);
@@ -65,7 +65,7 @@ describe('walk de MAIA en vóxeles', () => {
   });
 
   it('el cuerpo no se mueve en planta: el torso queda en el mismo sitio en todos los cuadros', () => {
-    const t = torso(maia);
+    const t = torso(muestra);
     for (const f of frames) expect(torso(f)).toEqual(t);
   });
 
@@ -76,7 +76,7 @@ describe('walk de MAIA en vóxeles', () => {
     // exactamente la de ese pie en el quieto.
     const S = Math.max(...WALK_POSES.map((p) => Math.max(Math.abs(p.legL), Math.abs(p.legR))));
     for (const yaw of [0, 90, 180, 270]) {
-      const base = lowestRow(maia, yaw);
+      const base = lowestRow(muestra, yaw);
       for (const [i, f] of frames.entries()) {
         const row = lowestRow(f, yaw);
         expect(Math.abs(row - base), `giro ${yaw}, cuadro ${i}`).toBeLessThanOrEqual(Math.ceil(S * 0.5));
@@ -84,7 +84,7 @@ describe('walk de MAIA en vóxeles', () => {
         const lift = WALK_POSES[i]!.lift;
         if (lift) {
           const planted = lift === 'L' ? 'R' : 'L';
-          expect(lowestRow(legOf(f, planted), yaw), `giro ${yaw}, cuadro de paso ${i}`).toBe(lowestRow(legOf(maia, planted), yaw));
+          expect(lowestRow(legOf(f, planted), yaw), `giro ${yaw}, cuadro de paso ${i}`).toBe(lowestRow(legOf(muestra, planted), yaw));
         }
       }
     }
@@ -94,6 +94,6 @@ describe('walk de MAIA en vóxeles', () => {
     // Margen del 5 %: la melena que cae con retraso tapa vóxeles de la cabeza (como el squash del 2D), la franja de
     // la cadera se la queda el cuerpo al bajar, y el relleno de huecos de la cabeza añade. Un fallo de verdad (una
     // pierna que no se pinta, el pelo en el sitio equivocado) mueve cientos de vóxeles: más del 5 %.
-    for (const f of frames) expect(Math.abs(f.size - maia.size) / maia.size).toBeLessThan(0.05);
+    for (const f of frames) expect(Math.abs(f.size - muestra.size) / muestra.size).toBeLessThan(0.05);
   });
 });

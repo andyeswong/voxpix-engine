@@ -36,12 +36,12 @@ import { WorldView, type Quarter } from '../../../src/world/view';
 import { NO_INPUT, Runtime } from '../../../src/runtime/runtime';
 import { GpuCompositor, type WarmItem } from '../../../src/view/gpu/compositor';
 import { sectionAround, SectionPainter, secIdx, crossWindow, sectionBorderAt, type SectionLayer } from '../../../src/world/section';
-import maiaFile from '../../../models/maia/maia.json';
+import muestraFile from '../../../models/muestra/muestra.json';
 import { walkFrames } from '../../../src/anim/walk';
 
 const VW = 384, VH = 216, TOPZ = 40, INCLINE = 0.5;
 const TOL_SHARE = 0.005;
-const maiaModel = Model.fromJSON(maiaFile as unknown as ModelFile);
+const muestraModel = Model.fromJSON(muestraFile as unknown as ModelFile);
 
 // Un arma de prueba: cuerpo de metal y una bobina de una rampa emisiva
 function plasmaGun(): Model {
@@ -51,9 +51,9 @@ function plasmaGun(): Model {
   box(m, 0, 1, -0, 0, 2, 0, material(0, 0));
   return m;
 }
-const walk = walkFrames(maiaModel);
+const walk = walkFrames(muestraModel);
 
-// Una multitud determinista alrededor de MAIA: n entidades con cuadros del walk y giros variados, solapadas
+// Una multitud determinista alrededor de la muestra: n entidades con cuadros del walk y giros variados, solapadas
 function crowd(n: number) {
   return (s: WorldState, rt: Runtime) => {
     const p = rt.player;
@@ -83,16 +83,16 @@ interface Scenario {
   // El horneado se sube por partes (GpuCompositor.prepareJob, el giro con fundido) antes del primer cuadro, en bandas
   prepared?: boolean;   // un mundo alto con lagos (mapgen + WaterLayer con wallAbove), con corte o picando la orilla (gpuFirst: la GPU ya dibujó un cuadro antes de picar)
   clearBg?: boolean;                         // fondo transparente (Frame2DOptions.background = 'transparent')
-  fog?: boolean;                             // niebla por altura (Frame2DOptions.fog) con el foco sobre los pies de MAIA
+  fog?: boolean;                             // niebla por altura (Frame2DOptions.fog) con el foco sobre los pies de la muestra
   cave?: boolean;                            // un tejado sobre la salida, el cielo horneado y la luz de cueva (Frame2DOptions.cave)
   quarter?: Quarter;      // la vista girada (WorldView); 0 por defecto
   // El corte al componer (Frame2DOptions.section, o sectionLayer con SectionPainter): una caja de `width` de ancho
-  // alrededor de MAIA, desde sus pies. Moviéndose: antes, la GPU dibuja con la caja 16 y 8 vóxeles más a un lado (sube
+  // alrededor de la muestra, desde sus pies. Moviéndose: antes, la GPU dibuja con la caja 16 y 8 vóxeles más a un lado (sube
   // una capa y la cambia)
-  // Con un anillo de paredes de piedra alrededor de MAIA (a 12-20 vóxeles, hasta z 28: el de delante es el que se
+  // Con un anillo de paredes de piedra alrededor de la muestra (a 12-20 vóxeles, hasta z 28: el de delante es el que se
   // corta, en cualquier giro) y, con torch, una antorcha fija dentro
   // (z: la altura del corte; por defecto, la de los pies)
-  // (pit: una losa de un vóxel delante de MAIA sobre un pozo en el suelo, dentro de la caja: lo cortado sin nada detrás
+  // (pit: una losa de un vóxel delante de la muestra sobre un pozo en el suelo, dentro de la caja: lo cortado sin nada detrás
   // lleva el fondo de la sección, no transparente; secHoles cuenta lo sustituido transparente)
   // cross: con la ventana en cruz (SectionCut.window) de ese radio y ese brazo, centrada en el cuerpo del jugador; true:
   // la de por defecto (brazo 24, radio 40). border: la cruz con su borde dibujado (withBorder) de ese grosor
@@ -236,7 +236,7 @@ const SCENARIOS: Scenario[] = [
   // El líquido brilla solo cuando su rampa es emisiva (WaterLayer.glow): la GPU lo pinta igual, también en la vista girada
   { name: 'lago tóxico emisivo', theme: 'medieval', look: toxic, pos: [172, 170], ticks: 120, stompEvery: 42 },
   { name: 'laberinto medieval', theme: 'medieval', shape: { kind: 'maze' }, ticks: 60 },
-  // MAIA pegada a la pared sur: la pared la tapa y se ve su silueta (Frame2DOptions.xray)
+  // La muestra pegada a la pared sur: la pared la tapa y se ve su silueta (Frame2DOptions.xray)
   { name: 'silueta tras la pared sur', theme: 'oficina', pos: [320, 20], xray: true, ticks: 30 },
   { name: 'medieval bajo tejado (cielo y cueva)', theme: 'medieval', cave: true, ticks: 60 },
   { name: 'medieval bajo tejado (cielo y cueva), giro 1', theme: 'medieval', cave: true, quarter: 1, ticks: 60 },
@@ -269,9 +269,9 @@ const SCENARIOS: Scenario[] = [
     },
   },
   {
-    // Una entidad con un modelo sin vóxeles que da sombra, junto a MAIA: sin sombra y sin romper el cuadro
+    // Una entidad con un modelo sin vóxeles que da sombra, junto a la muestra: sin sombra y sin romper el cuadro
     name: 'oficina entidad de modelo vacío', theme: 'oficina', ticks: 30,
-    setup: (s, rt) => { const m = s.entities.get(rt.entityId!)!; s.entities.add({ model: new Model(maiaModel.palette, 'vacio'), x: m.x + 6, y: m.y, z: m.z, castsShadow: true }); },
+    setup: (s, rt) => { const m = s.entities.get(rt.entityId!)!; s.entities.add({ model: new Model(muestraModel.palette, 'vacio'), x: m.x + 6, y: m.y, z: m.z, castsShadow: true }); },
   },
   {
     // Los horneados guardados en la GPU (bakedKeep): se pinta con este, luego con el del giro 1, se rompe la columna y
@@ -290,14 +290,14 @@ const SCENARIOS: Scenario[] = [
     name: 'oficina entidades y luz dinámica', theme: 'oficina', ticks: 60,
     setup: (s, rt) => {
       const p = rt.player;
-      for (const [dx, dy, f] of [[-14, 6, 2], [16, -4, 5], [4, 18, 7]] as const) s.entities.add({ model: maiaModel, x: Math.round(p.x + dx), y: Math.round(p.y + dy), z: p.z, facing: f * 45, castsShadow: true });
+      for (const [dx, dy, f] of [[-14, 6, 2], [16, -4, 5], [4, 18, 7]] as const) s.entities.add({ model: muestraModel, x: Math.round(p.x + dx), y: Math.round(p.y + dy), z: p.z, facing: f * 45, castsShadow: true });
       s.lights.add({ kind: 'lantern', x: p.x + 8, y: p.y - 10, z: 14 });
       // Un arma con una bobina emisiva: la luz del mundo no la oscurece
       s.entities.add({ model: plasmaGun(), x: Math.round(p.x - 6), y: Math.round(p.y - 8), z: p.z, facing: 90, castsShadow: true });
     },
   },
   {
-    // Una linterna (foco) que lleva MAIA, apuntando delante y abajo, con MAIAs dentro y fuera del cono, junto al agua
+    // Una linterna (foco) que lleva la muestra, apuntando delante y abajo, con muestras dentro y fuera del cono, junto al agua
     name: 'medieval linterna', theme: 'medieval', ticks: 60,
     setup: (s, rt) => {
       const p = rt.player;
@@ -325,7 +325,7 @@ const SCENARIOS: Scenario[] = [
   },
   { name: 'medieval multitud de 200', theme: 'medieval', ticks: 30, setup: crowd(200) },
   // Lo mismo con los sprites precalentados (los 8 cuadros del walk en los 8 rumbos, con su sombra): el cuadro no cambia
-  { name: 'medieval multitud de 200, precalentada', theme: 'medieval', ticks: 30, setup: crowd(200), warm: () => [...walk.map((model) => ({ model, casts: true })), { model: maiaModel, casts: true }] },
+  { name: 'medieval multitud de 200, precalentada', theme: 'medieval', ticks: 30, setup: crowd(200), warm: () => [...walk.map((model) => ({ model, casts: true })), { model: muestraModel, casts: true }] },
   {
     // Destellos de golpe (Entity.tint): unas entidades en blanco y otras en rojo, con antorchas
     name: 'medieval 30 con destellos', theme: 'medieval', ticks: 30,
@@ -364,21 +364,21 @@ for (const q of [0, 1, 2, 3] as Quarter[]) {
   });
 }
 for (const q of [0, 1, 2, 3] as Quarter[]) SCENARIOS.push({ name: `oficina vidrio, giro ${q}`, theme: 'oficina', ticks: 60, quarter: q, glass: true });
-// El resalte de un objeto del escenario (la fuente, al acabar la oleada), con MAIAs alrededor que lo tapan en parte
+// El resalte de un objeto del escenario (la fuente, al acabar la oleada), con muestras alrededor que lo tapan en parte
 for (const q of [0, 1, 2, 3] as Quarter[]) SCENARIOS.push({
   name: `medieval fuente resaltada, giro ${q}`, theme: 'medieval', ticks: 60, quarter: q,
   highlight: (w) => { const f = w.fountain!; const r = Math.ceil(f.radius) + 3; return [Math.floor(f.x) - r, Math.floor(f.y) - r, 1, Math.floor(f.x) + r, Math.floor(f.y) + r, f.bowl.z + 3]; },   // desde z = 1: el suelo no es la fuente
   setup: (s, rt) => {
     const f = s.fountain!;
-    for (const [dx, dy] of [[-20, -18], [0, -21], [21, -10], [-8, 19]] as const) s.entities.add({ model: maiaModel, x: Math.round(f.x + dx), y: Math.round(f.y + dy), z: s.groundAt(f.x + dx, f.y + dy), facing: 0, castsShadow: true });
+    for (const [dx, dy] of [[-20, -18], [0, -21], [21, -10], [-8, 19]] as const) s.entities.add({ model: muestraModel, x: Math.round(f.x + dx), y: Math.round(f.y + dy), z: s.groundAt(f.x + dx, f.y + dy), facing: 0, castsShadow: true });
     rt.player.x = f.x - 30; rt.player.y = f.y - 30; rt.syncEntity();
   },
 });
 // Efectos y partículas (src/core/effects.ts): humo, brasas y chispas con luz, polvo y lluvia que chocan con el
-// escenario, con MAIAs que los tapan en parte, de noche, en los 4 giros; y la multitud de 200 con chispas al morir
+// escenario, con muestras que los tapan en parte, de noche, en los 4 giros; y la multitud de 200 con chispas al morir
 const fxSetup = (s: WorldState, rt: Runtime) => {
   const p = rt.player;
-  for (const [dx, dy] of [[-12, -10], [10, -14], [6, 12]] as const) s.entities.add({ model: maiaModel, x: Math.round(p.x + dx), y: Math.round(p.y + dy), z: p.z, facing: 0, castsShadow: true });
+  for (const [dx, dy] of [[-12, -10], [10, -14], [6, 12]] as const) s.entities.add({ model: muestraModel, x: Math.round(p.x + dx), y: Math.round(p.y + dy), z: p.z, facing: 0, castsShadow: true });
   s.fx.add('humo', p.x - 16, p.y + 4, p.z + 6);
   s.fx.add('brasas', p.x + 14, p.y - 2, p.z + 2);
   s.fx.add('lluvia', p.x, p.y, p.z + 40);
@@ -821,7 +821,7 @@ async function run(): Promise<void> {
     if (sc.highWater?.dig) (state.water as WaterLayer).follow(state.watchChanges());
     // (la subida por partes: run(-Infinity) hace una banda por llamada)
     let prep: { run(deadline: number): boolean } | null = null;
-    const rt = new Runtime(state, spawn, { radius: 4, speed: 70, model: maiaModel });
+    const rt = new Runtime(state, spawn, { radius: 4, speed: 70, model: muestraModel });
     sc.setup?.(state, rt);
     for (let t = 1; t <= sc.ticks; t++) rt.step(sc.stompEvery && t % sc.stompEvery === 0 ? { ...NO_INPUT, stomp: true } : NO_INPUT);
     if (sc.highWater?.cut) {
@@ -841,14 +841,14 @@ async function run(): Promise<void> {
       for (let t = 0; t < 120; t++) rt.step(NO_INPUT);
       rebakeChanged(b, view.frame().lights);
     }
-    const maia = view.frame().entities.find((e) => e.id === rt.entityId)!;
-    const { vx, vy } = viewOf(view.camera.viewDepth, b, maia.x, maia.y, maia.z);
+    const muestra = view.frame().entities.find((e) => e.id === rt.entityId)!;
+    const { vx, vy } = viewOf(view.camera.viewDepth, b, muestra.x, muestra.y, muestra.z);
     const ambient = THEMES[sc.theme].ambient;
     let o: Frame2DOptions = { vx, vy, vw: VW, vh: VH, time: sc.ticks / 60, lights: sc.lights ?? true, ambient,
       ...(sc.highlight ? { highlight: { box: view.viewBox(sc.highlight(world)), color: [255, 214, 102] as const, width: 2 } } : {}), ...(sc.lightCap !== undefined ? { entityLightCap: sc.lightCap } : {}),
       ...(sc.xray ? { xray: { color: [120, 220, 255] as const } } : {}), ...(sc.cave ? { cave: [0.1, 0.09, 0.14] as const } : {}),
       ...(sc.clearBg ? { background: 'transparent' as const } : {}),
-      ...(sc.fog ? { fog: { focusZ: maia.z + 8, start: 2, full: 10, color: [40, 44, 70] as const, strength: 0.75 } } : {}) };
+      ...(sc.fog ? { fog: { focusZ: muestra.z + 8, start: 2, full: 10, color: [40, 44, 70] as const, strength: 0.75 } } : {}) };
     // (?sinclima=1: las mismas escenas sin el clima, para saber qué diferencias son de antes)
     const noClima = new URLSearchParams(location.search).has('sinclima');
     const meteo = new Weather({ seed: 11, levels: sc.clima?.levels ?? {} });

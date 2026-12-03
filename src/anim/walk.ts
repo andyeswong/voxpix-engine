@@ -1,5 +1,5 @@
-// El walk de MAIA en vóxeles, a partir de su modelo quieto. Es el mismo ciclo que el walk 2D aprobado
-// (arte/aseprite-maia/v2_moonlighter/maia_anim.lua: 8 cuadros de 100 ms, contactos con el cuerpo 1 abajo, paso con
+// El walk de la muestra en vóxeles, a partir de su modelo quieto. Es el mismo ciclo que el walk 2D aprobado
+// (arte/aseprite-muestra/v2_moonlighter/muestra_anim.lua: 8 cuadros de 100 ms, contactos con el cuerpo 1 abajo, paso con
 // una pierna adelantada y la rodilla doblada, y la cascada de arrastre del pelo y los faldones). En 2D solo se podía
 // insinuar con tonos; en vóxeles las piernas y los brazos se mueven de verdad hacia delante y hacia atrás, así que
 // el mismo modelo sirve para las 4 vistas (y las 8).
@@ -10,7 +10,7 @@ import { Model } from '../core';
 
 export const WALK_FRAME_MS = 100;
 
-// Las partes del cuerpo, por posición en el modelo quieto (medidas sobre maia.json)
+// Las partes del cuerpo, por posición en el modelo quieto (medidas sobre muestra.json)
 const LEG_TOP = 4;          // z de la cadera (la franja que se pierde cuando el cuerpo baja)
 const LEG_MAX_X = 5;        // |x| de las piernas (más allá, a esa altura, están las manos)
 const ARM_MIN_X = 6;        // |x| de mangas y manos
@@ -20,11 +20,11 @@ const SKIRT_Z = [5, 10] as const;   // faldones de la chaqueta
 const HEAD_Z = 13;          // de aquí arriba se rellenan los huecos de la cabeza
 const FLARE_TOP = 19;       // la melena se abre de la altura de los ojos hacia abajo
 
-// Rampas del modelo de MAIA (maia_capas.px.js): 0 pelo, 1 piel, 2 abrigo
+// Rampas del modelo de la muestra (muestra_capas.px.js): 0 pelo, 1 piel, 2 abrigo
 const HAIR = 0, SKIN = 1, COAT = 2;
 const rampOf = (v: number) => Math.floor((v - 1) / 16);
 
-// Un cuadro del ciclo. body/hair/skirt: cuánto bajan (como en maia_anim.lua). lift: la pierna que pasa con la
+// Un cuadro del ciclo. body/hair/skirt: cuánto bajan (como en muestra_anim.lua). lift: la pierna que pasa con la
 // rodilla doblada. front/back: cuánto adelanta (-y) cada pierna en el pie. arm: cuánto adelanta la mano izquierda
 // (la derecha, lo contrario).
 interface Pose { body: number; hair: number; skirt: number; flare?: boolean; lift?: 'L' | 'R'; legL: number; legR: number; arm: number }

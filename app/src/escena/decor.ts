@@ -19,7 +19,7 @@ function freeSpots(w: World, sw: number, sd: number, count: number, near: { x: n
   const cands: Array<[number, number, number]> = [];
   for (let y = 8; y < w.depth - sd - 8; y += 6) for (let x = 8; x < w.width - sw - 8; x += 6) {
     const d = Math.hypot(x + sw / 2 - near.x, y + sd / 2 - near.y);
-    if (d < 30 + Math.max(sw, sd)) continue;                                // que no caiga encima de MAIA
+    if (d < 30 + Math.max(sw, sd)) continue;                                // que no caiga encima de la muestra
     const f = w.fountain;
     if (f && Math.hypot(x + sw / 2 - f.x, y + sd / 2 - f.y) < f.radius + Math.max(sw, sd) + 6) continue;   // ni encima de la fuente
     cands.push([d + rnd(x, y, seed) * 40, x, y]);
@@ -67,7 +67,7 @@ function vegetation(w: World, spawn: { x: number; y: number }, seed: number): vo
   put(planFoliage(m, ...all, m.zMax, { ...base, type: 'flowers', ramp: ri('hierba-alta'), heads: ['flor-roja', 'flor-amarilla', 'flor-blanca', 'flor-lila'].map(ri), density: 0.08 }));
   const waterDepth = worldWaterDepth(w);
   put(planFoliage(m, ...all, m.zMax, { ...base, type: 'reeds', ramp: ri('junco'), waterDepth }));
-  // Los nenúfares flotan: los mueve el agua (los pisotones de MAIA los apartan)
+  // Los nenúfares flotan: los mueve el agua (los pisotones de la muestra los apartan)
   const pads = lilyPadModels(m.palette.ramps[ri('nenufar')]!);
   const lilies = planFoliage(m, ...all, m.zMax, { ...base, type: 'lilies', ramp: ri('nenufar'), waterDepth, density: 0.004 });
   w.floaters = lilies.floats.map(([x, y, k]) => ({ x, y, model: pads[k]!, yaw: ((x * 7 + y * 13) % 8) * 45 }));

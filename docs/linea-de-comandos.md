@@ -50,6 +50,6 @@ Con `--luz` lo ilumina con las fuentes del modelo, como la vista previa con *Ilu
 ## Otros scripts
 
 En `scripts/` hay herramientas de medida: el coste del horneado, del cuadro, del rehorneado y del agua
-(`bake-world.ts`, `world-frame-cost.ts`, `rebake-cost.ts`, `water-cost.ts`...). También está `maia-walk.ts`, que
-genera los cuadros de andar de MAIA en `models/maia/walk/`. Se corren con
+(`bake-world.ts`, `world-frame-cost.ts`, `rebake-cost.ts`, `water-cost.ts`...). También está `muestra-walk.ts`, que
+genera los cuadros de andar de la muestra en `models/muestra/walk/`. Se corren con
 `bunx tsx --tsconfig tsconfig.runtime.json scripts/<nombre>.ts`.

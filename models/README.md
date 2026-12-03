@@ -1,7 +1,12 @@
 # Example models
 
+In VoxPix Engine these models are **fixtures**: the tests and the oracle load them to check that the engine reads what
+the editor exports. The editor scripts that make most of them (`scripts/*.js` and `scripts/api/`) live in the editor
+repository, [VoxPix](https://github.com/andyeswong/voxpix); the layer files (`.px.js`) and `scripts/muestra-walk.ts`
+are here.
+
 Every model here is an example of how to build voxel art with VoxPix, and each one is made from source that lives
-in this repository: either a script for the editor API (`window.voxpix`, see [docs/api-agentes.md](../docs/api-agentes.md))
+in this repository: either a script for the editor API (`window.voxpix`, see [docs/api-agentes.md](https://github.com/andyeswong/voxpix/blob/HEAD/docs/api-agentes.md))
 or a layer file (`.px.js`) for the command line (`import-pxl --stack`, see
 [docs/linea-de-comandos.md](../docs/linea-de-comandos.md)). They are deterministic: running the source again gives
 the same file, byte for byte.
@@ -15,7 +20,7 @@ the same file, byte for byte.
 | `corazones/corazones.voxset.json` | Life hearts for a health bar: full, half and empty | A 6 x 5 heart on a thin slab, red with a highlight at the top left; the half one red on the left and the hollow on the right; the empty one all hollow (the set's outline draws it). The hollow is a mid grey-brown, 3:1 or more against a dark background (the world at night or in a cave), and the highlight is 2-3 pixels at 8 px. Seen from the front (`iconSheet` with `yaw: 0, elevation: 20, cell: 8`, and `scale: 2` for 16 px), so it fits 8 px with its outline and the half one reads apart from the full one at 8 px; measured on the icons | 6 x 2 x 5 in a cube of 8 | `scripts/corazones.js` |
 | `mochila/mochila.voxset.json` | A leather backpack, for an inventory icon | A model designed so that its oblique 16 px icon looks like a flat drawing: a thin slab (the top face barely shows), big blocks of colour, no overhangs, tones chosen for how the renderer shades each face; measured on the icon itself | 8 x 2 x 8 in a cube of 8 | `scripts/mochila.js` |
 | `luces/linterna.json`, `luces/antorcha.json`, `luces/linterna-neon.json` | Hand-held lights: a slate flashlight, a torch, a neon flashlight | A layer file with three stacks (`linterna_zNN`, `antorcha_zNN`, `linterna-neon_zNN`) and emissive ramps, grip at the origin | 3 x 9 x 3, 3 x 3 x 11, 3 x 9 x 3 | `luces/luces_capas.px.js` |
-| `maia/maia.json`, `maia/walk/maia_walk_0..7.json` | A character turned into voxels from approved 2D art (front and back), and her 8 walk frames | Giving volume to pixel art layer by layer (each layer a horizontal cut); walk frames generated from the model (`walkFrames`) | 19 x 17 x 32 | `maia/maia_capas.px.js`, `scripts/maia-walk.ts` |
+| `muestra/muestra.json`, `muestra/walk/muestra_walk_0..7.json` | A character turned into voxels from approved 2D art (front and back), and her 8 walk frames | Giving volume to pixel art layer by layer (each layer a horizontal cut); walk frames generated from the model (`walkFrames`) | 19 x 17 x 32 | `muestra/muestra_capas.px.js`, `scripts/muestra-walk.ts` |
 | `paisaje/medieval_capas.px.js` | A 128 x 128 medieval landscape: hills, river, lake, castle, houses, bridge, trees | A whole landscape written as code in a layer file (no saved model: the layer file is the source) | 128 x 128 x 30, 102,776 voxels | itself; the same landscape with the editor API is `scripts/api/paisaje-medieval.js` |
 
 ## Regenerating them
@@ -53,11 +58,11 @@ ramps go at the end of that set's palette, so no existing index moves.
     bun run voxpix import-pxl models/luces/luces_capas.px.js --stack linterna /tmp/linterna.json
     bun run voxpix import-pxl models/luces/luces_capas.px.js --stack antorcha /tmp/antorcha.json
     bun run voxpix import-pxl models/luces/luces_capas.px.js --stack linterna-neon /tmp/linterna-neon.json
-    bun run voxpix import-pxl models/maia/maia_capas.px.js --stack maia /tmp/maia.json
+    bun run voxpix import-pxl models/muestra/muestra_capas.px.js --stack muestra /tmp/muestra.json
     cmp /tmp/linterna.json models/luces/linterna.json      # and the same for the others: no output means identical
 
-    bunx tsx --tsconfig tsconfig.runtime.json scripts/maia-walk.ts    # rewrites models/maia/walk/
-    git diff --exit-code models/maia/walk/
+    bunx tsx --tsconfig tsconfig.runtime.json scripts/muestra-walk.ts    # rewrites models/muestra/walk/
+    git diff --exit-code models/muestra/walk/
 
     bun run voxpix import-pxl models/paisaje/medieval_capas.px.js --stack paisaje /tmp/paisaje.json
     # prints "102776 vóxeles desde las capas paisaje_zNN"

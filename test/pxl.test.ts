@@ -64,7 +64,7 @@ sprite("cara", \`
     expect(decode(m.get(0, 0, 3))).toEqual({ ramp: 0, tone: 1 });
   });
 
-  // Con VOXPIX_REAL_PXL=<ruta a un .px.js con sprites> se prueba también con arte real (p. ej. maia24-ropa.px.js)
+  // Con VOXPIX_REAL_PXL=<ruta a un .px.js con sprites> se prueba también con arte real (p. ej. muestra24-ropa.px.js)
   it.skipIf(!process.env.VOXPIX_REAL_PXL)('lee arte real (VOXPIX_REAL_PXL)', () => {
     const path = process.env.VOXPIX_REAL_PXL!;
     const src = readFileSync(path, 'utf8');

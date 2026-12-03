@@ -1,6 +1,6 @@
 // La niebla por altura (Frame2DOptions.fog), para verla y medirla. Un terreno de bancales de 4 vóxeles con
-// torres y zanjas de un bloque, y MAIA andando por encima. Los deslizadores cambian focusZ, start, full, la fuerza y
-// el color; "seguir" pone focusZ en la cabeza de MAIA en cada cuadro (el foco que se mueve).
+// torres y zanjas de un bloque, y la muestra andando por encima. Los deslizadores cambian focusZ, start, full, la fuerza y
+// el color; "seguir" pone focusZ en la cabeza de la muestra en cada cuadro (el foco que se mueve).
 //   ?ruta=cpu: compone la CPU   ?medir=1: mide el pase de niebla (CPU y GPU) y lo deja en window.__niebla
 //   ?foco=40&start=4&full=20&fuerza=0.7: valores de partida
 import { Model, material, type ModelFile } from '@core/index';
@@ -12,7 +12,7 @@ import { applyLayers } from '../../../src/lighting/shade';
 import { createCompositor } from '../../../src/view/compositor';
 import { GpuCompositor } from '../../../src/view/gpu/compositor';
 import { walkFrames, WALK_FRAME_MS } from '../../../src/anim/walk';
-import maiaFile from '../../../models/maia/maia.json';
+import muestraFile from '../../../models/muestra/muestra.json';
 
 const VW = 384, VH = 216, W = 192, D = 160, TOPZ = 63, BLOCK = 4;
 const q = new URLSearchParams(location.search);
@@ -46,11 +46,11 @@ for (let y = 0; y < D; y++) for (let x = 0; x < W; x++) {
 const state = new WorldState(solid, [], null);
 const baked = bakeWorld({ model: solid, lights: [], width: W, depth: D }, { topZ: TOPZ, incline: 0.5, outline: 'both' });
 
-const maia = Model.fromJSON(maiaFile as unknown as ModelFile);
-const walk = walkFrames(maia);
+const muestra = Model.fromJSON(muestraFile as unknown as ModelFile);
+const walk = walkFrames(muestra);
 const cx = W / 2, cy = D / 2;
 const id = state.entities.add({ model: walk[0]!, x: cx, y: cy, z: heightAt(cx, cy) });
-const MAIA_H = 14;
+const MUESTRA_H = 14;
 
 const feet = baked.cam.project(cx, cy, 24);
 const vx = Math.max(0, Math.min(baked.width - VW, Math.floor(feet[0]) - VW / 2));
@@ -63,8 +63,8 @@ for (const k of Object.keys(init)) el(k).value = init[k]!;
 el('color').value = q.get('color') ?? '#1c2038';
 el('follow').checked = q.get('seguir') !== '0';
 const hex = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-function fogNow(maiaZ: number): HeightFog {
-  if (el('follow').checked) el('focus').value = String(Math.round(maiaZ + MAIA_H));
+function fogNow(muestraZ: number): HeightFog {
+  if (el('follow').checked) el('focus').value = String(Math.round(muestraZ + MUESTRA_H));
   for (const k of ['focus', 'start', 'full', 'strength']) (document.getElementById(`${k}-v`) as HTMLOutputElement).value = el(k).value;
   return { focusZ: Number(el('focus').value), start: Number(el('start').value), full: Number(el('full').value), color: hex(el('color').value), strength: Number(el('strength').value) };
 }
@@ -109,7 +109,7 @@ if (q.get('medir') === '1') (window as unknown as { __niebla: unknown }).__niebl
 let acc = 0, n = 0, avg = 0;
 function loop(now: number): void {
   const t = now / 1000;
-  // MAIA da vueltas: sube y baja por los bancales y las torres
+  // La muestra da vueltas: sube y baja por los bancales y las torres
   const a = t * 0.35, x = Math.round(cx + Math.cos(a) * 44), y = Math.round(cy + Math.sin(a) * 30);
   const dir = Math.atan2(Math.cos(a), -Math.sin(a) * 1.4);
   const facing = ((Math.round((90 - (dir * 180) / Math.PI) / 45) * 45) % 360 + 360) % 360;
@@ -122,7 +122,7 @@ function loop(now: number): void {
   compositor.frame(state, baked, opts(t, fog));
   acc += performance.now() - t0;
   if (++n === 30) { avg = acc / n; acc = 0; n = 0; }
-  hud.textContent = `niebla por altura · ruta ${compositor.kind} · cuadro ${avg.toFixed(2)} ms\nfocusZ ${fog.focusZ} (pies de MAIA ${z}) · start ${fog.start} · full ${fog.full} · fuerza ${fog.strength}`;
+  hud.textContent = `niebla por altura · ruta ${compositor.kind} · cuadro ${avg.toFixed(2)} ms\nfocusZ ${fog.focusZ} (pies de la muestra ${z}) · start ${fog.start} · full ${fog.full} · fuerza ${fog.strength}`;
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

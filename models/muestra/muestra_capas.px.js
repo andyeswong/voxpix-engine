@@ -1,9 +1,9 @@
-// Example layer file for import-pxl --stack: makes models/maia/maia.json.
+// Example layer file for import-pxl --stack: makes models/muestra/muestra.json.
 // How to regenerate it: models/README.md.
-// MAIA v2 en vóxeles, capa por capa, para VoxPix (2026-10-24).
+// La muestra v2 en vóxeles, capa por capa, para VoxPix (2026-10-24).
 //
-// No se redibuja a MAIA: se le da volumen a su arte APROBADO (arte/aseprite-maia/v2_moonlighter, frente
-// maia.png y espalda maia_espalda.png, 19x32). Cada capa z es un corte horizontal visto desde arriba
+// No se redibuja a la muestra: se le da volumen a su arte APROBADO (arte/aseprite-muestra/v2_moonlighter, frente
+// muestra.png y espalda muestra_espalda.png, 19x32). Cada capa z es un corte horizontal visto desde arriba
 // (norte arriba = la espalda; abajo = el frente; pivote en el centro, columna 9 = x 0):
 //   - el ancho de cada tramo sale de la fila del frente a esa altura;
 //   - el fondo, de una tabla por parte del cuerpo (cabeza ~17 como la de Will, torso 9, piernas 5) con
@@ -11,7 +11,7 @@
 //   - la mitad delantera se pinta con el frente y la trasera con la espalda.
 // El frente y la espalda salen fieles por construcción; el perfil y los giros salen del volumen.
 //
-// Importar en VoxPix: botón "pxl" -> "Capas maia_zNN", o  voxpix import-pxl maia_capas.px.js --stack maia maia.json
+// Importar en VoxPix: botón "pxl" -> "Capas muestra_zNN", o  voxpix import-pxl muestra_capas.px.js --stack muestra muestra.json
 
 pal({
   1: "#1c1838", 2: "#2a2450", 3: "#3a3163", 4: "#55457e", 5: "#7a68aa",                     // pelo
@@ -141,7 +141,7 @@ function runs(row) {
 
 for (let row = 0; row < ROWS; row++) {
   const z = ROWS - 1 - row
-  sprite(`maia_z${String(z).padStart(2, "0")}`, { w: W, h: H }, (c) => {
+  sprite(`muestra_z${String(z).padStart(2, "0")}`, { w: W, h: H }, (c) => {
     const f = FRONT[row], b = BACK[row]
     for (const [s, e] of runs(f)) {
       const center = (s + e) / 2, rx = (e - s) / 2 + 0.5, ry = halfDepth(row, e - s + 1)

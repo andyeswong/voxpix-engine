@@ -1,12 +1,12 @@
-// Example: makes the walk frames models/maia/walk/maia_walk_N.json from models/maia/maia.json.
+// Example: makes the walk frames models/muestra/walk/muestra_walk_N.json from models/muestra/muestra.json.
 // How to regenerate them: models/README.md.
-// El walk de MAIA en vóxeles para revisar, con la cámara del juego (oblicua, suelo a 0.5):
-//   - maia_walk_x6.png: filas frente, derecha, espalda, izquierda (vóxeles) y frente y espalda del walk 2D
+// El walk de la muestra en vóxeles para revisar, con la cámara del juego (oblicua, suelo a 0.5):
+//   - muestra_walk_x6.png: filas frente, derecha, espalda, izquierda (vóxeles) y frente y espalda del walk 2D
 //     aprobado; columnas: quieto + los 8 cuadros;
-//   - maia_walk_x6.gif: los mismos 6 en una fila, animados a 100 ms por cuadro.
-// Guarda también cada cuadro como modelo (models/maia/walk/maia_walk_N.json) para el juego.
+//   - muestra_walk_x6.gif: los mismos 6 en una fila, animados a 100 ms por cuadro.
+// Guarda también cada cuadro como modelo (models/muestra/walk/muestra_walk_N.json) para el juego.
 // Con APPROVED=<hoja PNG del walk 2D aprobado> añade sus dos filas para comparar.
-//   [MODEL=otro.json] [APPROVED=walk.png] npx tsx --tsconfig tsconfig.runtime.json scripts/maia-walk.ts [carpeta de salida]
+//   [MODEL=otro.json] [APPROVED=walk.png] npx tsx --tsconfig tsconfig.runtime.json scripts/muestra-walk.ts [carpeta de salida]
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { Model, render, type ModelFile } from '../src/core';
@@ -18,14 +18,14 @@ const outDir = process.argv[2] ?? 'out';
 // El sprite aprobado con el que se compara (PNG); sin APPROVED no se compara
 const APPROVED = process.env.APPROVED ?? '';
 const BG: [number, number, number] = [58, 62, 74];
-const MODEL = process.env.MODEL ?? 'models/maia/maia.json';
-const maia = Model.fromJSON(JSON.parse(readFileSync(MODEL, 'utf8')) as ModelFile);
-const frames = walkFrames(maia);
+const MODEL = process.env.MODEL ?? 'models/muestra/muestra.json';
+const muestra = Model.fromJSON(JSON.parse(readFileSync(MODEL, 'utf8')) as ModelFile);
+const frames = walkFrames(muestra);
 
 // Los cuadros como modelos solo con el modelo aprobado (con MODEL=otro.json es una prueba y no se guardan)
 if (!process.env.MODEL) {
-  mkdirSync('models/maia/walk', { recursive: true });
-  frames.forEach((f, i) => writeFileSync(`models/maia/walk/maia_walk_${i}.json`, JSON.stringify(f.toJSON())));
+  mkdirSync('models/muestra/walk', { recursive: true });
+  frames.forEach((f, i) => writeFileSync(`models/muestra/walk/muestra_walk_${i}.json`, JSON.stringify(f.toJSON())));
 }
 
 // Celda del juego (frame2d: 48x72, pies en (24, 60)), recortada a la figura con margen
@@ -40,7 +40,7 @@ function voxelCell(m: Model, yaw: number): Uint8ClampedArray {
   return out;
 }
 
-// El walk 2D aprobado: hoja de 24x34 por cuadro (maia_walk = 4..11, maia_espalda_walk = 16..23, quietos 0 y 12),
+// El walk 2D aprobado: hoja de 24x34 por cuadro (muestra_walk = 4..11, muestra_espalda_walk = 16..23, quietos 0 y 12),
 // con sus pies (fila 33) en la fila de los pies de la celda del juego
 const approved = APPROVED ? decodePNG(readFileSync(APPROVED)) : null;
 const AW = 24, AH = 34;
@@ -58,7 +58,7 @@ function approvedCell(index: number): Uint8ClampedArray {
 
 // cells[fila][columna]: columna 0 = quieto, 1..8 = cuadros
 const cells: Uint8ClampedArray[][] = [
-  ...VIEWS.map((yaw) => [voxelCell(maia, yaw), ...frames.map((f) => voxelCell(f, yaw))]),
+  ...VIEWS.map((yaw) => [voxelCell(muestra, yaw), ...frames.map((f) => voxelCell(f, yaw))]),
   ...(approved ? [
     [approvedCell(0), ...Array.from({ length: 8 }, (_, i) => approvedCell(4 + i))],
     [approvedCell(12), ...Array.from({ length: 8 }, (_, i) => approvedCell(16 + i))],
@@ -76,11 +76,11 @@ function grid(rows: Uint8ClampedArray[][]): { w: number; h: number; rgba: Uint8C
 
 mkdirSync(outDir, { recursive: true });
 const sheet = grid(cells);
-writeFileSync(`${outDir}/maia_walk_x6.png`, encodePNG(sheet.w, sheet.h, onBackground(sheet.rgba, BG), 6));
+writeFileSync(`${outDir}/muestra_walk_x6.png`, encodePNG(sheet.w, sheet.h, onBackground(sheet.rgba, BG), 6));
 // GIF: una fila con las 6 vistas por cuadro
 const anim = Array.from({ length: 8 }, (_, i) => grid([cells.map((row) => row[i + 1]!)]));
-writeFileSync(`${outDir}/maia_walk_x6.gif`, encodeGIF(anim[0]!.w, anim[0]!.h, anim.map((a) => onBackground(a.rgba, BG)), WALK_FRAME_MS, 6));
-console.log(`${outDir}/maia_walk_x6.png (${sheet.w}x${sheet.h}) y .gif, ${frames.length} cuadros -> models/maia/walk/`);
+writeFileSync(`${outDir}/muestra_walk_x6.gif`, encodeGIF(anim[0]!.w, anim[0]!.h, anim.map((a) => onBackground(a.rgba, BG)), WALK_FRAME_MS, 6));
+console.log(`${outDir}/muestra_walk_x6.png (${sheet.w}x${sheet.h}) y .gif, ${frames.length} cuadros -> models/muestra/walk/`);
 
 // PNG de 8 bits por canal (RGBA o RGB), sin entrelazar: lo justo para leer la hoja de Aseprite
 function decodePNG(buf: Buffer): { width: number; height: number; rgba: Uint8ClampedArray } {

@@ -1,5 +1,5 @@
 {
-  "name": "voxpix",
+  "name": "voxpix-engine",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,28 +9,24 @@
       "default": "./vendor/pxl/src/core/index.ts"
     }
   },
-  "description": "Voxel models to pixel art in the browser: editor, CPU/GPU renderer and a 2.5D voxel-world engine.",
+  "description": "A 2.5D voxel-world engine that renders pixel art: baking, CPU/GPU compositing, dynamic light, water, weather, block worlds, a world that generates as you walk, and a UI layer.",
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "voxpix": "tsx --tsconfig tsconfig.runtime.json src/cli/main.ts",
     "dev": "vite --config app/vite.config.ts",
-    "build": "vite build --config app/vite.config.ts",
-    "icons": "node vendor/pxl/bin/pxl.js build app/icons/icons.px.js --no-preview && cp app/icons/out/icons.png app/icons/out/icons.json app/icons/out/sprites/btn*.png app/src/assets/ui/"
+    "build": "vite build --config app/vite.config.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "@vitejs/plugin-vue": "^5.2.4",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^6.4.5",
-    "vitest": "4.1.12",
-    "vue": "^3.5.44",
-    "vue-tsc": "^2.2.12"
+    "vitest": "4.1.12"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/andyeswong/voxpix.git"
+    "url": "https://github.com/andyeswong/voxpix-engine.git"
   }
 }

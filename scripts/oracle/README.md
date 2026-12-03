@@ -6,7 +6,7 @@ con su semilla, sus ticks y sus pisotones fijos. Entre otras:
 - una columna rota, rehorneada DESPUÉS de un primer cuadro de la GPU (prueba lo que se sube al rehornear);
 - entidades con sombra y una luz dinámica; multitudes de 60 y 200; efectos y destellos; vegetación; vidrio;
 - bajo tejado (cielo y cueva); siluetas tapadas (xray); resalte; fondo transparente; un mundo alto con agua;
-- el corte al componer (16 escenas, "corte al componer"): un anillo de paredes alrededor de MAIA y la caja moviéndose
+- el corte al componer (16 escenas, "corte al componer"): un anillo de paredes alrededor de la muestra y la caja moviéndose
   (la GPU dibuja antes con ella a un lado), bajo tejado, con antorcha fija, con entidades y luz dinámica, con
   `section` y con `SectionPainter`. Esas escenas dicen además cuántos píxeles de la capa hay en la vista (`secPx`,
   `secBorder`) y cuántos de los distintos caen dentro de ella (`secDiffer`).
@@ -99,7 +99,7 @@ imagen, HUD `(cpu)`); al volver, la GPU lo sube todo y el HUD dice `(gpu)`.
 
 ## Multitudes (2026-10-24)
 
-Dos escenarios más: 60 y 200 MAIAs con cuadros del walk y giros distintos, solapadas, más de 8 con sombra y una luz
+Dos escenarios más: 60 y 200 muestras con cuadros del walk y giros distintos, solapadas, más de 8 con sombra y una luz
 dinámica. Las dos rutas siguen las mismas reglas:
 - primero todas las sombras de contacto;
 - en cada píxel gana la entidad más cercana, comparada por la misma clave float32 que el z-buffer;

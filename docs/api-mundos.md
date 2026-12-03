@@ -131,7 +131,7 @@ abre los de esos lados, y `stitchRooms([{ layout, gx, gy }, ...])` une las salas
 | `light({ kind, x, y, z, ... })`, `removeLight(id)` | una luz dinámica, en vivo |
 | `effect(preset, x, y, z)`, `removeEffect(id)`, `burst(preset, x, y, z, n?)` | partículas, en vivo |
 | `weather('nada' \| 'lluvia' \| 'nieve')`, `lights(on)` | el tiempo; luces sí o no |
-| `goto(x, y)` | lleva a MAIA, y con ella la cámara |
+| `goto(x, y)` | lleva a la muestra, y con ella la cámara |
 | `mode('2d' \| 'voxel' \| 'explore')`, `camera({ yaw, elevation, zoom })` | la vista |
 | `png({ scale })` | lo que se ve ahora: `{ width, height, base64 }` |
 | `info()` | tamaño, salida, columnas, muebles, fuente, fachada, luces, agua, rampas y huella |

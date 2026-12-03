@@ -2,7 +2,7 @@
 // el vóxel 3D) y la lógica (colisión, agua bajo los pies). Contiene:
 //   - vóxeles estáticos en trozos de CHUNK x CHUNK (editables; cada trozo lleva su versión para volver a hornearlo);
 //   - el agua: un fluido sobre la misma rejilla (WaterLayer: altura por columna en lagos y charcos);
-//   - entidades: un modelo de vóxeles con posición y giro (MAIA, después los demás);
+//   - entidades: un modelo de vóxeles con posición y giro (la muestra, después los demás);
 //   - fuentes de luz y gotas.
 // Un solo sistema de coordenadas: ejes del modelo (x hacia el este, y hacia el norte, z hacia arriba; 1 unidad =
 // 1 vóxel = 1 píxel). La única conversión es la cámara.

@@ -1,6 +1,6 @@
 // Demo: un escenario generado (src/worldgen) en UN SOLO MUNDO de vóxeles (src/world/state.ts). Este fichero solo hace
 // la vista: cámara, frame2D o frame3D e interfaz. El tick (entrada -> mover y colisión -> eventos -> world.step()) es
-// el runtime (src/runtime/runtime.ts); el mundo guarda lo estático, el agua, las entidades (MAIA), las luces y las
+// el runtime (src/runtime/runtime.ts); el mundo guarda lo estático, el agua, las entidades (la muestra), las luces y las
 // gotas, y los dos modos leen ese mismo estado.
 import { generateLayout, TILE, type Layout } from '../../../src/worldgen';
 import { THEMES, type ThemeId } from '../../../src/samples/themes';
@@ -13,7 +13,7 @@ import { createCompositor } from '../../../src/view/compositor';
 import { frame3D } from '../../../src/world/frame3d';
 import type { WorldState, Entity } from '../../../src/world/state';
 import { FixedLoop, NO_INPUT, Runtime, type TickInput, type CarryConfig } from '../../../src/runtime/runtime';
-import maiaFile from '../../../models/maia/maia.json';
+import muestraFile from '../../../models/muestra/muestra.json';
 import { decorate } from './decor';
 import { buildSampleRecipe, type RecipeInput } from '../../../src/samples/recipes';
 import type { WorldRecipe } from '../../../src/world/recipe';
@@ -24,7 +24,7 @@ import linterna from '../../../models/luces/linterna.json';
 import linternaNeon from '../../../models/luces/linterna-neon.json';
 import antorcha from '../../../models/luces/antorcha.json';
 
-// La luz que lleva MAIA en la mano en cada mundo: linterna (un foco) en la oficina y en cyberpunk, antorcha en el
+// La luz que lleva la muestra en la mano en cada mundo: linterna (un foco) en la oficina y en cyberpunk, antorcha en el
 // medieval. hand: dónde va el modelo respecto a los pies; emit: de dónde sale la luz respecto al modelo. ?luz=no la
 // quita, para comparar.
 const CARRY: Record<ThemeId, Omit<CarryConfig, 'model'> & { file: unknown }> = {
@@ -88,8 +88,8 @@ function fit(): void {
 }
 addEventListener('resize', fit); fit();
 
-const maiaModel = Model.fromJSON(maiaFile as unknown as ModelFile);
-// El walk de MAIA es el de por defecto desde que Andrés lo aprobó ("me encanta el walk", "está precioso");
+const muestraModel = Model.fromJSON(muestraFile as unknown as ModelFile);
+// El walk de la muestra es el de por defecto desde que Andrés lo aprobó ("me encanta el walk", "está precioso");
 // ?anim=quieto anda con el modelo quieto y el bote de 1 px, para comparar
 const WALK = q.get('anim') !== 'quieto';
 
@@ -113,9 +113,9 @@ let layout: Layout = generateLayout(THEMES[theme].spec, seed);
 let world: World | null = null;
 let state: WorldState | null = null;
 let baked: Baked | null = null;
-let maia: Entity | null = null;
+let muestra: Entity | null = null;
 let mode: '2d' | 'voxel' = q.get('modo') === 'voxel' ? 'voxel' : '2d';
-// X: explorar en primera persona (explorar.ts) desde donde está MAIA. +/-: la altura del personaje invisible
+// X: explorar en primera persona (explorar.ts) desde donde está la muestra. +/-: la altura del personaje invisible
 const explorer = new WorldExplorer();
 let exploreHeight = Number(q.get('altura') ?? 1);
 const vox = { yaw: -30, elevation: 35, zoom: 3, dirty: true };
@@ -160,11 +160,11 @@ function rebuild(): void {
     let spawn = { x: layout.spawn.x, y: world.depth - 1 - layout.spawn.y };
     const pos = q.get('pos')?.split(',').map(Number);              // ?pos=x,y en ejes del modelo (y hacia el norte)
     if (pos && pos.length === 2 && pos.every(Number.isFinite)) spawn = { x: pos[0]!, y: pos[1]! };
-    runtime = new Runtime(state, spawn, { radius: 4, speed: 70, model: maiaModel, walk: WALK ? walkFrames(maiaModel) : undefined, shadow: 'always', carry: carryFor(theme) });
-    maia = state.entities.get(runtime.entityId!) ?? null;
+    runtime = new Runtime(state, spawn, { radius: 4, speed: 70, model: muestraModel, walk: WALK ? walkFrames(muestraModel) : undefined, shadow: 'always', carry: carryFor(theme) });
+    muestra = state.entities.get(runtime.entityId!) ?? null;
     addEffects();
     if (q.get('dir')) { runtime.player.facing = Number(q.get('dir')) % 8; runtime.syncEntity(); }
-    // Hasta 10 ticks por cuadro (un tick cuesta ~0,7 ms): el modo vóxel pinta a 8-10 fps y con el tope de 5 MAIA andaba
+    // Hasta 10 ticks por cuadro (un tick cuesta ~0,7 ms): el modo vóxel pinta a 8-10 fps y con el tope de 5 la muestra andaba
     // a cámara lenta. Por debajo de 6 fps la partida se frena en vez de encadenar cuadros más lentos
     ticks = new FixedLoop(runtime, input, 10);
     budget = new FrameBudget(3);       // los trabajos del mapa anterior no sirven para este
@@ -191,24 +191,24 @@ function addEffects(): void {
   const w = q.get('tiempo');
   setWeather((WEATHERS as readonly string[]).includes(w ?? '') ? w as typeof weather : theme === 'cyberpunk' ? 'lluvia' : 'nada');
 }
-// El tiempo cae sobre lo que se ve: un emisor que sigue a MAIA, del ancho de la vista
+// El tiempo cae sobre lo que se ve: un emisor que sigue a la muestra, del ancho de la vista
 function setWeather(w: typeof weather): void {
   weather = w;
   if (!state) return;
   if (weatherId) { state.fx.remove(weatherId); weatherId = 0; }
-  if (w === 'nada' || !maia) return;
+  if (w === 'nada' || !muestra) return;
   const base = w === 'lluvia' ? FX_PRESETS.lluvia : FX_PRESETS.nieve;
   // Más ancho que la vista (384 px ~ 384 vóxeles en x; el fondo, ~2 veces su alto por la inclinación), con el ritmo
   // escalado al área para que la densidad sea la del efecto ya hecho
   const ext = [210, 160, 0] as const;
   const rate = base.rate * (ext[0] * ext[1]) / (base.extent[0] * base.extent[1]) * (w === 'lluvia' ? 0.6 : 0.5);
-  weatherId = state.fx.add({ ...base, extent: ext, rate }, maia.x, maia.y, maia.z + (w === 'lluvia' ? 48 : 40));
+  weatherId = state.fx.add({ ...base, extent: ext, rate }, muestra.x, muestra.y, muestra.z + (w === 'lluvia' ? 48 : 40));
 }
 
 // La entrada de un tick, leída del teclado. En modo vóxel, las teclas van según la pantalla (arriba = alejarse de la
 // cámara): se giran con el giro de la vista a los ejes del modelo.
 function input(): TickInput {
-  if (explorer.on) { moving = false; stomp = false; return { dx: 0, dy: 0, stomp: false }; }   // explorando, MAIA se queda quieta (Espacio salta)
+  if (explorer.on) { moving = false; stomp = false; return { dx: 0, dy: 0, stomp: false }; }   // explorando, la muestra se queda quieta (Espacio salta)
   let dx = 0, dy = 0;
   if (keys.has('a') || keys.has('arrowleft')) dx--;
   if (keys.has('d') || keys.has('arrowright')) dx++;
@@ -220,13 +220,13 @@ function input(): TickInput {
   }
   moving = !!(dx || dy);
   // El pisotón levanta polvo (efecto visual: no entra en la partida)
-  if (stomp && state && maia) state.fx.burst('polvo', maia.x + 0.5, maia.y, maia.z + 1);
+  if (stomp && state && muestra) state.fx.burst('polvo', muestra.x + 0.5, muestra.y, muestra.z + 1);
   const t = { dx, dy, stomp };
   stomp = false;
   return t;
 }
 
-// Cámara del modo 2D: centrada en MAIA, sin pasar de la tapa de la pared norte
+// Cámara del modo 2D: centrada en la muestra, sin pasar de la tapa de la pared norte
 function viewOrigin(b: Baked, st: WorldState, m: Entity): { vx: number; vy: number } {
   const feet = b.cam.project(m.x + 0.5, m.y, m.z);
   const vx = Math.max(0, Math.min(b.width - VW, Math.floor(feet[0]) - VW / 2));
@@ -236,23 +236,23 @@ function viewOrigin(b: Baked, st: WorldState, m: Entity): { vx: number; vy: numb
 
 let lastVoxelDraw = 0;
 function frame(time: number): void {
-  if (!state || !baked || !maia) return;
+  if (!state || !baked || !muestra) return;
   if (explorer.on) {
     const out = explorer.frame(VW, VH, time, lightsOn, ambient, outline);
     g.putImageData(new ImageData(out as Uint8ClampedArray<ArrayBuffer>, VW, VH), 0, 0);
     return;
   }
   if (mode === 'voxel') {
-    // Se redibuja al girar, al hacer zoom y mientras MAIA anda; si no, a pocos Hz para el parpadeo y el agua
+    // Se redibuja al girar, al hacer zoom y mientras la muestra anda; si no, a pocos Hz para el parpadeo y el agua
     if (!vox.dirty && !moving && time - lastVoxelDraw < 0.15) return;
-    const out = frame3D(state, { width: VW, height: VH, center: [maia.x, maia.y], radius: 72, yaw: vox.yaw, elevation: vox.elevation, zoom: vox.zoom,
+    const out = frame3D(state, { width: VW, height: VH, center: [muestra.x, muestra.y], radius: 72, yaw: vox.yaw, elevation: vox.elevation, zoom: vox.zoom,
       time, lights: lightsOn, ambient, outline, outlineColor });
     g.putImageData(new ImageData(out as Uint8ClampedArray<ArrayBuffer>, VW, VH), 0, 0);
     vox.dirty = false; lastVoxelDraw = time;
     return;
   }
   const b = baked;
-  const { vx, vy } = viewOrigin(b, state, maia);
+  const { vx, vy } = viewOrigin(b, state, muestra);
   compositor.frame(state, b, {
     vx, vy, vw: VW, vh: VH, time, lights: lightsOn, ambient, outline, outlineColor,
     // La silueta de quien queda detrás de una pared (todas miden lo mismo: la del sur tapa a quien se pega a ella)
@@ -260,7 +260,7 @@ function frame(time: number): void {
     // ?luces=N: solo las N luces más cercanas alumbran a cada entidad (para ajustar en el Flip)
     ...(q.get('luces') ? { entityLightCap: Number(q.get('luces')) } : {}),
     // Sin walk, un bote de 1 px al andar; el walk ya trae el sube y baja del cuerpo
-    bob: (e) => (!WALK && e === maia && moving && runtime && Math.floor(runtime.player.walked * 8) % 2 ? 1 : 0),
+    bob: (e) => (!WALK && e === muestra && moving && runtime && Math.floor(runtime.player.walked * 8) % 2 ? 1 : 0),
   });
 }
 
@@ -277,7 +277,7 @@ function loop(now: number): void {
   last = now;
   if (q.has('agitar') && Math.floor(now / 700) !== Math.floor((now - dt * 1000) / 700)) stomp = true;   // pruebas sin teclado
   ticks?.advance(dt);              // ticks fijos de 1/60: el runtime del juego
-  if (weatherId && state && maia) state.fx.move(weatherId, maia.x, maia.y, maia.z + (weather === 'lluvia' ? 48 : 40));
+  if (weatherId && state && muestra) state.fx.move(weatherId, muestra.x, muestra.y, muestra.z + (weather === 'lluvia' ? 48 : 40));
   explorer.step(Math.min(0.1, dt), keys);
   const t0 = performance.now();
   frame(now / 1000);
@@ -347,10 +347,10 @@ addEventListener('keydown', (e) => {
   if (k === 'g') { deco = !deco; rebuild(); }
   if (k === 'f') { fxOn = !fxOn; if (state) state.effectsOn = fxOn; }
   if (k === 'n') setWeather(WEATHERS[(WEATHERS.indexOf(weather) + 1) % WEATHERS.length]!);
-  // Chispas delante de MAIA, a la altura de la mano
-  if (k === 'e' && state && maia && !explorer.on) {
-    const a = (maia.yaw * Math.PI) / 180;
-    state.fx.burst('chispas', maia.x + 0.5 + Math.sin(a) * 8, maia.y - Math.cos(a) * 8, maia.z + 8);
+  // Chispas delante de la muestra, a la altura de la mano
+  if (k === 'e' && state && muestra && !explorer.on) {
+    const a = (muestra.yaw * Math.PI) / 180;
+    state.fx.burst('chispas', muestra.x + 0.5 + Math.sin(a) * 8, muestra.y - Math.cos(a) * 8, muestra.z + 8);
   }
   if (k === 'v' && !explorer.on) toggleMode();
   if (k === 'x') toggleExplore();
@@ -371,8 +371,8 @@ function toggleExplore(): void {
     vox.dirty = true;
     return;
   }
-  if (!state || !maia) return;
-  explorer.start(state, { x: maia.x, y: maia.y, z: maia.z }, exploreHeight);
+  if (!state || !muestra) return;
+  explorer.start(state, { x: muestra.x, y: muestra.y, z: muestra.z }, exploreHeight);
   compositor.canvas.style.display = 'none';
   voxCanvas.style.display = '';
 }
@@ -401,7 +401,7 @@ voxCanvas.addEventListener('wheel', (e) => {
 installWorldApi({
   get state() { return state; }, get world() { return world; }, get layout() { return layout; }, get baked() { return baked; },
   get recipe() { return recipe; }, get mode() { return explorer.on ? 'explore' : mode; }, get ambient() { return ambient; },
-  get theme() { return theme; }, get seed() { return seed; }, get maia() { return maia; }, vox, VW, VH,
+  get theme() { return theme; }, get seed() { return seed; }, get muestra() { return muestra; }, vox, VW, VH,
   build(r: RecipeInput | null): Promise<void> {
     if (r) { recipe = 'theme' in r && r.theme ? { ...(r as WorldRecipe), theme: r.theme } as WorldRecipe & { theme?: ThemeId } : r as WorldRecipe; seed = r.seed ?? seed; }
     else recipe = null;
@@ -425,13 +425,13 @@ installWorldApi({
   },
   setLights(on: boolean): void { lightsOn = on; vox.dirty = true; },
   frame3D(): Uint8ClampedArray {
-    if (!state || !maia) throw new Error('el mundo aún no está construido');
-    return frame3D(state, { width: VW, height: VH, center: [maia.x, maia.y], radius: 72, yaw: vox.yaw, elevation: vox.elevation, zoom: vox.zoom,
+    if (!state || !muestra) throw new Error('el mundo aún no está construido');
+    return frame3D(state, { width: VW, height: VH, center: [muestra.x, muestra.y], radius: 72, yaw: vox.yaw, elevation: vox.elevation, zoom: vox.zoom,
       time: performance.now() / 1000, lights: lightsOn, ambient, outline, outlineColor });
   },
   view(): { vx: number; vy: number } {
-    if (!baked || !state || !maia) throw new Error('el mundo aún no está construido');
-    return viewOrigin(baked, state, maia);
+    if (!baked || !state || !muestra) throw new Error('el mundo aún no está construido');
+    return viewOrigin(baked, state, muestra);
   },
   get lightsOn() { return lightsOn; }, get outline() { return outline; },
 });

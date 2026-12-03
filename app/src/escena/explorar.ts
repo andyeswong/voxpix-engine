@@ -1,7 +1,7 @@
 // Explorar el mundo de la demo en primera persona: el mismo render que la vista Explorar
 // del editor (renderFirstPerson del núcleo, en la GPU si hay) sobre los vóxeles estáticos del mundo, con el agua del
 // simulador como superficie (se mueve con las ondas) y las luces del mundo con su parpadeo. El personaje invisible
-// sale de donde está MAIA. Las entidades (MAIA, los flotantes) no se ven todavía: solo el escenario y el agua.
+// sale de donde está la muestra. Las entidades (la muestra, los flotantes) no se ven todavía: solo el escenario y el agua.
 import { Walker, renderFirstPerson, camera, lightField3D, fpBasis, type FpCamera, type FpOptions, type PointLight3D, type Rendered } from '@core/index';
 import { GpuVoxelRenderer } from '../../../src/view/gpu/voxrender';
 import { buildLayers, applyLayers } from '../../../src/lighting/shade';

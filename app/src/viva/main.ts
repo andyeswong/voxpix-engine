@@ -1,4 +1,4 @@
-// El banco de andar de la ventana viva: MAIA anda por un mundo por regiones sin bordes (el spec de
+// El banco de andar de la ventana viva: la muestra anda por un mundo por regiones sin bordes (el spec de
 // scripts/ventana-mundo.ts con 12 bloques de alto, como el juego) a 6 bloques/s, de ida y vuelta sobre `bloques` bloques,
 // con LiveWindow (9 x 11 trozos, margen { x: 4, n: 6, s: 4 }), la cola del juego (FrameBudget(3, cercano 8 / 64)) y el
 // compositor de la GPU, en tiempo real (requestAnimationFrame). Al acabar `segundos`, deja en window.__viva:
@@ -8,7 +8,7 @@
 //   ?mundo=<url>: otro mundo, de un JSON { voxset, spec, bake?, center?, nx?, ny?, margin? } (el set, el RegionSpec con
 //   sus índices y las opciones de horneado de LiveWindow): para medir con el mundo de un juego sin meterlo en el repo.
 // Además deja la cola por clase de trabajo (ms y llamadas) y los huecos con otra vara: el anillo de trozos tx ± 3,
-// ty - 3 .. + 5 alrededor del de MAIA, sin escribir
+// ty - 3 .. + 5 alrededor del de la muestra, sin escribir
 //   ?agua=1: el agua del mundo (el material 'agua' del set) como WaterLayer (movable, sin cargar, LiveWindow.setWater): sin
 //   escribirla en la rejilla (skip), cargada por trozo en onLoad (regionWater) y guardada en onUnload. ?pisar=N: cada N
 //   cuadros, un pisotón en el agua más cercana al personaje (hasta 64 vóxeles). ?aguacheck=N: cada N cuadros, la textura del
@@ -30,7 +30,7 @@ import { set as SET, SPEC } from '../../../scripts/ventana-mundo';
 import { BlockSet, type VoxsetFile } from '../../../src/world/blocks';
 import type { RegionSpec } from '../../../src/world/regiongen';
 import type { ViewJob, RectOut } from '../../../src/world/bake';
-import maiaFile from '../../../models/maia/maia.json';
+import muestraFile from '../../../models/muestra/muestra.json';
 import { frame2DParts, type Frame2DOptions } from '../../../src/world/frame2d';
 import { Veil, VEIL_TILE } from '../../../src/world/veil';
 import { SectionPainter, sectionAround, crossWindow } from '../../../src/world/section';
@@ -56,10 +56,10 @@ void (async () => {
   // ?girar=s: cada s segundos, Q (girar con fundido, turnTo: solo vive el giro de ahora); ?presu=ms: el presupuesto cercano
   // mientras dura el fundido (8 por defecto, el de siempre)
   const GIRAR = Number(q.get('girar') ?? 0), PRESU = Number(q.get('presu') ?? 8);
-  // ?nucleo=1: la ventana hornea primero solo lo que se ve (bakeFirst: 'view'); ?quieto=1: MAIA no anda
+  // ?nucleo=1: la ventana hornea primero solo lo que se ve (bakeFirst: 'view'); ?quieto=1: la muestra no anda
   const NUCLEO = q.get('nucleo') === '1', QUIETO = q.get('quieto') === '1';
   // ?entrar=T: a los T segundos, entrar bajo tierra: un corte (win.view.cutJob) de una caja de 2 x ?corte=N vóxeles
-  // alrededor de MAIA, que esconde desde ?cortez=Z vóxeles por debajo de sus pies, y su rehorneado sin prioridad en cada
+  // alrededor de la muestra, que esconde desde ?cortez=Z vóxeles por debajo de sus pies, y su rehorneado sin prioridad en cada
   // cuadro (rebakeChangedJobs sin near); una captura a los 800 ms y otra con la cola vacía, y cuándo se abrió
   const ENTRAR = Number(q.get('entrar') ?? 0), CORTE = Number(q.get('corte') ?? 48), CORTEZ = Number(q.get('cortez') ?? 8), ENTRARNEAR = q.get('entrarnear') === '1';
   // ?hz=60: un cuadro cada 1000/hz ms como mucho, como una pantalla con vsync. Edge sin ventana no tiene vsync y da ~180
@@ -163,7 +163,7 @@ void (async () => {
   boot.compositor = Math.round(performance.now());
   compositor.upload(win.baked);
   boot.subida = Math.round(performance.now());
-  const walk = walkFrames(Model.fromJSON(maiaFile as unknown as ModelFile));
+  const walk = walkFrames(Model.fromJSON(muestraFile as unknown as ModelFile));
   const T = 128, X0 = CENTER[0] * T + 64, Y = CENTER[1] * T + 64.5;
   let x = X0 + 0.5, dir = QUIETO ? 0 : 1;
   const ground = (wx: number, wy: number) => { const [lx, ly] = win.toLocal(Math.floor(wx), Math.floor(wy)); return win.store.height[ly * win.store.width + lx] ?? 0; };
@@ -174,7 +174,7 @@ void (async () => {
   let warmed = false;
   const uploads: Array<Record<string, number>> = [], slowCompose: number[] = [];
   // ?caminos=1: un campo de caminos por niveles enganchado a la ventana (se corre en el cambio) y un bicho a 40 vóxeles
-  // detrás de MAIA que le pregunta cada cuadro (búsqueda repartida, budget nodos por cuadro): lo que cuesta en el cuadro
+  // detrás de la muestra que le pregunta cada cuadro (búsqueda repartida, budget nodos por cuadro): lo que cuesta en el cuadro
   // del cambio y en los demás
   const CAMINOS = q.get('caminos') === '1';
   const REACH = q.get('reach') ? Number(q.get('reach')) : undefined;
@@ -290,14 +290,14 @@ void (async () => {
       cercaX = [Math.floor(ex) - CORTE - 32, Math.floor(ex) + CORTE + 32];
     }
     if (ENTRAR && entrada.a !== undefined && win.baked.source.changedSince(win.baked.version).length) {
-      // (?entrarnear=1: con near en MAIA, como el rehorneado de lo editado en el juego: prioridad por distancia en pantalla)
+      // (?entrarnear=1: con near en la muestra, como el rehorneado de lo editado en el juego: prioridad por distancia en pantalla)
       const [nx, ny] = win.view.camera.pointToView(...win.toLocal(x, Y));
       for (const j of bakeMod.rebakeChangedJobs(win.baked, win.view.bakeable().lights, { shape: { band: 16, rows: 64, merge: true }, ...(ENTRARNEAR ? { near: { x: nx, y: ny } } : {}) })) timed.push(j);
     }
     espera('update');
     const t1 = performance.now();
     if (field) {
-      // BICHOS bichos alrededor de MAIA (a 16..112 vóxeles, repartidos en círculo), todos hacia ella: una búsqueda
+      // BICHOS bichos alrededor de la muestra (a 16..112 vóxeles, repartidos en círculo), todos hacia ella: una búsqueda
       // compartida (la misma meta) y un advance por cuadro
       const a = performance.now(), [mx, my] = win.toLocal(x, Y), goal = { x: mx, y: my, z: ground(x, Y) };
       for (let k = 0; k < BICHOS; k++) {
@@ -335,16 +335,16 @@ void (async () => {
     canvas.style.opacity = fade.toFixed(2);
     // (el giro se cuenta hasta acabar el fundido de vuelta: la subida del horneado nuevo va en ese tramo)
     if (swapMs >= 0 && fade >= 1) { turns.push({ ms: +swapMs.toFixed(0), frames: turnFrames, over25: turnOver, worst: +turnWorst.toFixed(1) }); turnAt = -1; swapMs = -1; }
-    // La vista, centrada en MAIA (en los ejes del giro de ahora)
+    // La vista, centrada en la muestra (en los ejes del giro de ahora)
     const [vx, vy] = win.view.camera.pointToView(lx, ly);
     const [px, py] = win.baked.cam.project(vx, vy, ground(x, Y));
     const o: Frame2DOptions = { vx: Math.max(0, Math.min(win.baked.width - VW, Math.round(px) - VW / 2)), vy: Math.max(0, Math.min(win.baked.height - VH, Math.round(py) - VH / 2)), vw: VW, vh: VH, time: CAPTURA || ENTRAR ? 0 : (now - start) / 1000, lights: true, ambient: [0.8, 0.8, 0.85], cave: [0.2, 0.2, 0.25] };
-    // ?seccion=N: el corte de una caja de N vóxeles de ancho alrededor de MAIA, desde sus pies (lo de delante, bajo tierra),
+    // ?seccion=N: el corte de una caja de N vóxeles de ancho alrededor de la muestra, desde sus pies (lo de delante, bajo tierra),
     // pintado por franjas (SectionPainter, uno por horneado) en la cola; se cuentan los cuadros con la caja sin pintar
     // del todo
     // (con ?entrar, la sección empieza al entrar, como en el juego al quedar bajo la superficie)
     if (SECCION && (!ENTRAR || entrada.a !== undefined)) {
-      // ?rafaga=N: cada 2 s, N recuadros publicados lejos de la caja (200 columnas a la derecha de MAIA, toda la altura),
+      // ?rafaga=N: cada 2 s, N recuadros publicados lejos de la caja (200 columnas a la derecha de la muestra, toda la altura),
       // como los que entrega el worker de golpe (no cambian nada de la imagen: solo cuentan como publicados)
       if (RAFAGA && now - start >= nextBurst) {
         nextBurst += 2000;
@@ -388,7 +388,7 @@ void (async () => {
       }
     }
     // ¿Algún trozo de lo que cae en la vista sin escribir? Las columnas de la vista (de 32 en 32) por las filas de trozos que
-    // se ven: de 2 al sur a 4 al norte del de MAIA
+    // se ven: de 2 al sur a 4 al norte del de la muestra
     const ox = win.tx0 * T, tty = win.trozoOf(x, Y)[1];
     let hole = false;
     for (let sx = o.vx; sx < o.vx + VW && !hole; sx += 32) {
@@ -396,8 +396,8 @@ void (async () => {
       for (let ty = tty - 2; ty <= tty + 4 && !hole; ty++) if (!win.isLoaded([tc, ty])) hole = true;
     }
     if (hole) holes++;
-    // La vara de un juego: el anillo tx ± 3, ty - 3 .. + 5 alrededor del trozo de MAIA
-    // (y por qué: algún trozo del anillo fuera de la ventana, o dentro sin escribir; y dónde va MAIA en la ventana)
+    // La vara de un juego: el anillo tx ± 3, ty - 3 .. + 5 alrededor del trozo de la muestra
+    // (y por qué: algún trozo del anillo fuera de la ventana, o dentro sin escribir; y dónde va la muestra en la ventana)
     { const [mtx, mty] = win.trozoOf(x, Y); let r = false, out = false, unl = false;
       for (let ty = mty - 3; ty <= mty + 5; ty++) for (let tx = mtx - 3; tx <= mtx + 3; tx++) if (!win.isLoaded([tx, ty])) { r = true; if (tx < win.tx0 || tx >= win.tx0 + NXW || ty < win.ty0 || ty >= win.ty0 + NYW) out = true; else unl = true; }
       if (r) ringHoles++; if (out) ringOut++; if (unl) ringUnloaded++;
@@ -418,7 +418,7 @@ void (async () => {
       const [x0, y0, x1, y1] = k.slice(5).split(',').map(Number) as [number, number, number, number];
       if (x1 >= o.vx && x0 < o.vx + VW && y1 >= o.vy && y0 < o.vy + VH) { viewPending++; break; }
     }
-    // ?prewarm=1: los 8 cuadros de andar de MAIA, a este y oeste, precalentados la primera vez (como el juego)
+    // ?prewarm=1: los 8 cuadros de andar de la muestra, a este y oeste, precalentados la primera vez (como el juego)
     if (!boot.primerCuadro) boot.primerPaso = Math.round(performance.now());
     if (PREWARM && !warmed) { compositor.prewarm(win.baked, o, walk.map((m) => ({ model: m, yaws: [90, 270], casts: true }))); warmed = true; boot.prewarm = Math.round(performance.now()); }
     if (CLIMA.size) {

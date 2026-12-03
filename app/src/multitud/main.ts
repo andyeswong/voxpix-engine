@@ -1,4 +1,4 @@
-// Prueba de carga del compositor: el escenario con N entidades que andan en círculo con el walk de MAIA,
+// Prueba de carga del compositor: el escenario con N entidades que andan en círculo con el walk de la muestra,
 // para medir cuántas caben (un juego de hordas pide ~200). No es un juego: las mueve la vista, sin
 // runtime. ?n=200  ?ruta=cpu  ?tema=oficina  ?sombras=0 (sin sombra de verdad)
 //   ?antorchas=10: las 10 primeras llevan una antorcha (luz puntual que va con ellas)   ?linterna=1: y una linterna
@@ -10,7 +10,7 @@ import { buildWorldState } from '../../../src/world/build';
 import { bakeWorld } from '../../../src/world/bake';
 import { createCompositor } from '../../../src/view/compositor';
 import { walkFrames, WALK_FRAME_MS } from '../../../src/anim/walk';
-import maiaFile from '../../../models/maia/maia.json';
+import muestraFile from '../../../models/muestra/muestra.json';
 import enanoFile from '../../../models/enano/enano-b.voxpix.json';
 
 const VW = 384, VH = 216;
@@ -25,8 +25,8 @@ canvas.style.width = `${VW * s}px`; canvas.style.height = `${VH * s}px`;
 const compositor = createCompositor(canvas, { prefer: q.get('ruta') === 'cpu' ? 'cpu' : 'gpu' });
 (window as unknown as { __compositor?: unknown }).__compositor = compositor;   // para medir desde fuera (CDP): atlasStats, kind
 
-const maia = Model.fromJSON(maiaFile as unknown as ModelFile);
-const walk = walkFrames(maia);
+const muestra = Model.fromJSON(muestraFile as unknown as ModelFile);
+const walk = walkFrames(muestra);
 const layout = generateLayout(THEMES[theme].spec, 7);
 const { world, state } = buildWorldState(layout, THEMES[theme].look);
 const baked = bakeWorld(world, { topZ: 40, incline: 0.5, outline: q.get('contorno') === 'no' ? 'none' : 'both' });   // el estándar: contorno interior

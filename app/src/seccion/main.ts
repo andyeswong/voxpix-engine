@@ -1,5 +1,5 @@
 // El corte al componer (src/world/section.ts) andando por un túnel, para verlo y medirlo. El mundo de
-// scripts/tunel.ts (de bloques, con dos antorchas fijas dentro del túnel), MAIA andando por el túnel hacia el este a 5
+// scripts/tunel.ts (de bloques, con dos antorchas fijas dentro del túnel), la muestra andando por el túnel hacia el este a 5
 // bloques/s, la vista siguiéndola y la sección pintada por franjas con SectionPainter en la cola de la vista
 // (FrameBudget(3, cercano 8 / 64), como bench-corte).
 //   ?ancho=4: el ancho de la caja en bloques (8 vóxeles)   ?ruta=cpu: compone la CPU   ?mundo=768: el ancho del mundo
@@ -16,7 +16,7 @@ import { FrameBudget } from '../../../src/view/budget';
 import { SectionPainter, sectionAround, type SectionLayer } from '../../../src/world/section';
 import { walkFrames, WALK_FRAME_MS } from '../../../src/anim/walk';
 import { tunnelWorld } from '../../../scripts/tunel';
-import maiaFile from '../../../models/maia/maia.json';
+import muestraFile from '../../../models/muestra/muestra.json';
 
 const VW = 384, VH = 216, B = 8, SPEED = 5 * B / 60;        // vóxeles por cuadro a 60 cuadros por segundo
 const q = new URLSearchParams(location.search);
@@ -29,7 +29,7 @@ canvas.style.width = `${VW * sc}px`; canvas.style.height = `${VH * sc}px`;
 const { s, lights, W, D, ZT } = tunnelWorld(true, true, Number(q.get('mundo') ?? 384));
 const state = new WorldState(s, lights, null);
 const baked = bakeWorld({ model: s, lights, width: W, depth: D }, { topZ: ZT, incline: 0.5, sky: true, outline: 'both' });
-const walk = walkFrames(Model.fromJSON(maiaFile as unknown as ModelFile));
+const walk = walkFrames(Model.fromJSON(muestraFile as unknown as ModelFile));
 const TY = 191, TZ = 8, X0 = 64, X1 = W - 64, GAME = q.get('juego') === '1';
 const id = state.entities.add({ model: walk[0]!, x: X0, y: TY, z: TZ, facing: 90 });
 const [, py] = baked.cam.project(X0, TY, TZ);
@@ -39,7 +39,7 @@ const opts = (x: number, t: number): Frame2DOptions => {
   return { vx: Math.max(0, Math.min(baked.width - VW, Math.round(px) - VW / 2)), vy, vw: VW, vh: VH, time: t, lights: true, ambient: [0.8, 0.8, 0.85], cave: [0.2, 0.2, 0.25] };
 };
 
-// Un cuadro: MAIA avanza, el corte sigue a sus pies (si hay ancho), la cola corre y se compone
+// Un cuadro: la muestra avanza, el corte sigue a sus pies (si hay ancho), la cola corre y se compone
 interface Walker { x: number; f: number; painter: SectionPainter | null; budget: FrameBudget; width: number }
 const walker = (width: number): Walker => ({ x: X0, f: 0, painter: width ? new SectionPainter(baked, { ahead: 4, behind: 1 }) : null, budget: new FrameBudget(3, undefined, { ms: 8, below: 64 }), width });
 function advance(w: Walker): { layer: SectionLayer | null; ready: boolean; queue: number; layerMs: number } {
@@ -101,7 +101,7 @@ function measure(widths: number[]): unknown {
 
 const live = walker(Number(q.get('ancho') ?? 4));
 const compositor = createCompositor(canvas, { prefer: q.get('ruta') === 'cpu' ? 'cpu' : 'gpu' });
-// ?objeto=1: el primer cambio de objeto. El modelo de MAIA cambia a uno que la GPU no ha visto nunca (MAIA con un objeto en
+// ?objeto=1: el primer cambio de objeto. El modelo de la muestra cambia a uno que la GPU no ha visto nunca (la muestra con un objeto en
 // la mano: unos vóxeles más), y de control, a uno que ya vio. Por cambio: el cuadro (frame + read), el de después, y lo
 // que subió a la GPU (uploadStats). Deja el resultado en window.__objeto
 function measureObject(): unknown {
@@ -114,7 +114,7 @@ function measureObject(): unknown {
   const base = Array.from({ length: 30 }, () => frame());
   const out: unknown[] = [];
   for (let k = 0; k < 6; k++) {
-    // Nuevo: MAIA con un palo de k + 3 vóxeles en la mano (otro modelo cada vez)
+    // Nuevo: la muestra con un palo de k + 3 vóxeles en la mano (otro modelo cada vez)
     const m = walk[0]!.clone();
     for (let z = 0; z < k + 3; z++) m.set(6, -2, 10 + z, m.get(0, 0, 1) || 1);
     state.entities.setModel(id, m);

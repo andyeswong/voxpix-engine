@@ -24,7 +24,7 @@ export interface WorldApiContext {
   readonly ambient: readonly [number, number, number];
   readonly theme: ThemeId;
   readonly seed: number;
-  readonly maia: Entity | null;
+  readonly muestra: Entity | null;
   readonly lightsOn: boolean;
   readonly outline: 'outer' | 'both' | 'none';
   readonly vox: { yaw: number; elevation: number; zoom: number; dirty: boolean };
@@ -59,11 +59,11 @@ En vivo (sin reconstruir):
   effect(preset, x, y, z)       un emisor de partículas; devuelve su id. removeEffect(id). burst(preset, x, y, z, n?)
   weather('nada'|'lluvia'|'nieve')   lights(true|false)
 Mirar:
-  goto(x, y)                    lleva a MAIA (y la cámara) ahí
+  goto(x, y)                    lleva a la muestra (y la cámara) ahí
   mode('2d'|'voxel'|'explore')  camera({ yaw, elevation, zoom })   (modo vóxel)
   png({ scale? })               lo que se ve ahora: { width, height, base64 }
 Consultar:
-  info()                        tamaño, salida, dónde está MAIA, columnas, muebles, fuente, fachada, luces, agua, rampas, huella
+  info()                        tamaño, salida, dónde está la muestra, columnas, muebles, fuente, fachada, luces, agua, rampas, huella
   recipe()                      la receta de ahora (JSON: guárdala y vuelve a pasarla a build)
   groundAt(x, y)  solidAt(x, y, z)  waterAt(x, y)  hash()
   roles()                       los papeles de las rampas del mundo (floor, wall, water...) para ramps
@@ -76,7 +76,7 @@ export function installWorldApi(ctx: WorldApiContext): void {
   const st = (): WorldState => { if (!ctx.state) throw new Error('el mundo aún no está construido: espera a build()'); return ctx.state; };
   const num = (v: unknown, what: string): number => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${what} tiene que ser un número`); return v; };
   const current = (): RecipeInput => ctx.recipe ?? { theme: ctx.theme, seed: ctx.seed };
-  const info = () => ({ ...describeWorld({ layout: ctx.layout, world: ctx.world!, state: st() }), mode: ctx.mode, maia: ctx.maia ? [ctx.maia.x, ctx.maia.y, ctx.maia.z] : null, theme: ctx.recipe ? ctx.recipe.theme ?? null : ctx.theme, fromRecipe: !!ctx.recipe });
+  const info = () => ({ ...describeWorld({ layout: ctx.layout, world: ctx.world!, state: st() }), mode: ctx.mode, muestra: ctx.muestra ? [ctx.muestra.x, ctx.muestra.y, ctx.muestra.z] : null, theme: ctx.recipe ? ctx.recipe.theme ?? null : ctx.theme, fromRecipe: !!ctx.recipe });
   const rebuild = async (r: RecipeInput | null) => { await ctx.build(r); return info(); };
   const model = (m: unknown, what: string): ModelFile => {
     try { return (m instanceof Model ? m.toJSON() : Model.fromJSON(m as ModelFile).toJSON()); }

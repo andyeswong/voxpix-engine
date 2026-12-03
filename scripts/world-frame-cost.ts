@@ -1,4 +1,4 @@
-// Coste por cuadro de los dos modos leyendo el MISMO estado del mundo (con MAIA, agua y gotas)
+// Coste por cuadro de los dos modos leyendo el MISMO estado del mundo (con la muestra, agua y gotas)
 import { readFileSync } from 'node:fs';
 import { generateLayout } from '../src/worldgen';
 import { THEMES } from '../src/content/themes';
@@ -7,7 +7,7 @@ import { buildWorldState } from '../src/world/build';
 import { bakeWorld } from '../src/world/bake';
 import { frame2D } from '../src/world/frame2d';
 import { frame3D } from '../src/world/frame3d';
-const maia = Model.fromJSON(JSON.parse(readFileSync('models/maia/maia.json', 'utf8')));
+const muestra = Model.fromJSON(JSON.parse(readFileSync('models/muestra/muestra.json', 'utf8')));
 for (const theme of ['medieval', 'cyberpunk', 'oficina'] as const) {
   const layout = generateLayout(THEMES[theme].spec, 7);
   const t0 = performance.now();
@@ -15,7 +15,7 @@ for (const theme of ['medieval', 'cyberpunk', 'oficina'] as const) {
   const b = bakeWorld(world, { topZ: 40, incline: 0.5 });
   const tb = performance.now() - t0;
   const ex = 172, ey = world.depth - 1 - 170;
-  const e = state.addEntity('maia', maia, ex, ey, state.groundAt(ex, ey), 45);
+  const e = state.addEntity('muestra', muestra, ex, ey, state.groundAt(ex, ey), 45);
   const amb = THEMES[theme].ambient;
   let t2 = 0, t3 = 0;
   for (let f = 0; f < 60; f++) {

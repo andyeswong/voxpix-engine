@@ -14,7 +14,7 @@ import { generateLayout } from '../../../src/worldgen';
 import { THEMES } from '../../../src/samples/themes';
 import { buildWorldState } from '../../../src/world/build';
 import { loadPxl, paletteFromPxl, stackFromPxl, pxlDirectives, applyDirectives } from '../../../src/pxl/bridge';
-import maiaFile from '../../../models/maia/maia.json';
+import muestraFile from '../../../models/muestra/muestra.json';
 import antorcha from '../../../models/luces/antorcha.json';
 import paisajeSrc from '../../../models/paisaje/medieval_capas.px.js?raw';
 
@@ -55,7 +55,7 @@ function raro(): Model {
 const models: Array<[string, Model]> = [
   ['basica', sampleScene()],
   ['medieval', medievalScene().model],
-  ['maia', Model.fromJSON(maiaFile as unknown as ModelFile)],
+  ['muestra', Model.fromJSON(muestraFile as unknown as ModelFile)],
   ['antorcha', Model.fromJSON(antorcha as unknown as ModelFile)],
   ['raro', raro()],
   ['paisaje', paisaje()],

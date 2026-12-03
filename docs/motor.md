@@ -1,18 +1,19 @@
 # El motor del mundo
 
-Debajo del editor hay un motor de mundo 2.5D sobre el que se puede hacer un juego. El mundo es **un solo modelo de
+VoxPix Engine es un motor de mundo 2.5D sobre el que se puede hacer un juego. Los modelos los hace el editor,
+[VoxPix](https://github.com/andyeswong/voxpix), y el motor carga lo que el editor exporta. El mundo es **un solo modelo de
 vóxeles**: lo estático, el agua, las entidades, las luces y las gotas. Dos renderizadores lo leen igual:
 - el **modo 2D**: horneado más composición por cuadro, por GPU o por CPU;
 - el **modo vóxel**: la vista 3D.
 
-`app/escena.html` es la demo completa; `app/multitud.html` es la más corta. El
-[juego de ejemplo](https://github.com/andyeswong/brotato-oficina) lo usa como dependencia.
+`app/escena.html` es la demo completa; `app/multitud.html` es la más corta.
 
 ## Usarlo desde otro proyecto
 
-VoxPix no tiene paquete en npm. Se instala desde GitHub fijado a un commit, y se usa su TypeScript directamente:
+VoxPix Engine no tiene paquete en npm. Se instala desde GitHub fijado a un commit, con el nombre `voxpix`, y se usa su
+TypeScript directamente:
 
-    bun add github:andyeswong/voxpix#<commit>
+    bun add voxpix@github:andyeswong/voxpix-engine#<commit>
 
 En `vite.config`, `vitest.config` y `tsconfig`, un alias `@voxpix` -> `node_modules/voxpix/src`. Si usas el puente
 con pxl (`src/pxl`), también `pxl-core` -> `node_modules/voxpix/vendor/pxl/src/core/index.ts`.
@@ -27,7 +28,7 @@ import { THEMES } from '@voxpix/samples/themes';
 import { bakeWorld } from '@voxpix/world/bake';
 import { createCompositor } from '@voxpix/view/compositor';
 import { walkFrames, WALK_FRAME_MS } from '@voxpix/anim/walk';
-import maiaFile from 'voxpix/models/maia/maia.json';
+import muestraFile from 'voxpix/models/muestra/muestra.json';
 
 const VW = 384, VH = 216;
 const canvas = document.querySelector('canvas')!;
@@ -42,7 +43,7 @@ const { world, state } = buildWorldState(layout, look);
 const baked = bakeWorld(world, { topZ: 40, incline: 0.5 });
 
 // Una entidad que anda, y una antorcha que va con ella
-const walk = walkFrames(Model.fromJSON(maiaFile as unknown as ModelFile));   // maiaFile: models/maia/maia.json
+const walk = walkFrames(Model.fromJSON(muestraFile as unknown as ModelFile));   // muestraFile: models/muestra/muestra.json
 const x = layout.spawn.x, y = world.depth - 1 - layout.spawn.y;
 const id = state.entities.add({ model: walk[0]!, x, y, z: 1, facing: 0, castsShadow: 'always' });
 state.lights.add({ kind: 'torch', x: 0, y: 0, z: 0, follow: { entity: id, offset: [6, -4, 14] } });
@@ -304,7 +305,7 @@ Para un mundo de construir y picar: el escenario hecho de bloques de N x N x N v
 
 ```ts
 import { BlockSet, BlockGrid, pickBlock } from '@voxpix/world/blocks';
-import setFile from './bloques.voxset.json';            // hecho con el editor (docs/api-agentes.md, Sets de bloques)
+import setFile from './bloques.voxset.json';            // hecho con el editor (VoxPix: docs/api-agentes.md, Sets de bloques)
 
 const set = BlockSet.fromJSON(setFile);
 // El mundo con las rampas del set en su paleta (en cualquier orden, con otras más si se quiere)
@@ -1387,12 +1388,12 @@ compositor.frame(state, baked, { ...opts, section });                         //
   - en un píxel sustituido no hay luz horneada: su cielo con el corte, y las luces fijas como las dinámicas (sin
     sombras); el borde guarda la suya con el ambiente de su cielo con el corte; las luces dinámicas y las sombras de
     las entidades van con la geometría de la capa.
-  - El oráculo (`app/oraculo.html`, "corte al componer"): un anillo de paredes alrededor de MAIA, la caja moviéndose
+  - El oráculo (`app/oraculo.html`, "corte al componer"): un anillo de paredes alrededor de la muestra, la caja moviéndose
     (la GPU dibuja antes con ella 16 y 8 vóxeles a un lado), bajo tejado (el cielo), con una antorcha fija y con
     entidades y una luz dinámica, con `section` y con `SectionPainter`, en los 4 giros: 16 de 16, con 1500-3300
     píxeles sustituidos en la vista; dentro de la capa, 1 píxel distinto (a 3) en una escena y 0 en las demás. Sin
     capa, las 81 escenas de antes salen iguales byte a byte.
-- `app/seccion.html` lo mide en el navegador: el túnel de `scripts/tunel.ts` (de bloques, con dos antorchas), MAIA
+- `app/seccion.html` lo mide en el navegador: el túnel de `scripts/tunel.ts` (de bloques, con dos antorchas), la muestra
   andando a 5 bloques/s con la cola de la vista y la sección por franjas (`?ancho=4`; `?medir=4,16,24,48` deja la
   medida en `window.__seccion`).
 
@@ -2116,7 +2117,7 @@ Efectos ya hechos (`FX_PRESETS`): `chispas`, `humo`, `polvo`, `brasas`, `lluvia`
 `streak` da una estela vertical de N píxeles (la lluvia lleva 3).
 
 En la demo de escenario: brasas en antorchas y braseros (humo en los braseros), polvo al pisar, **E** chispas delante
-de MAIA, **N** el tiempo (nada, lluvia, nieve; cyberpunk empieza con lluvia) y **F** apaga los efectos. `?efectos=no`
+de la muestra, **N** el tiempo (nada, lluvia, nieve; cyberpunk empieza con lluvia) y **F** apaga los efectos. `?efectos=no`
 y `?tiempo=lluvia|nieve|nada` en la URL. En el editor son la herramienta **Efecto** y la API `effect`, `burst`
 (`docs/api-agentes.md`). Falta pintarlos en el modo vóxel y en la primera persona de la demo de escenario.
 
@@ -2152,8 +2153,8 @@ state.simFx.add({ life: [1, 2], speed: [4, 8], colors: ['#ffffff'] }, x, y, z);
 como superficie (`water: state.water.firstPersonWater(palette)`, con la rampa del agua de la paleta). La GPU lo hace
 igual (`GpuVoxelRenderer.firstPerson`, con el agua subida como textura en cada cuadro), y el oráculo del render lo
 compara en un mundo medieval mirando un lago. En la demo de escenario, **X** entra en primera persona desde donde
-está MAIA (`?explorar=1&altura=12` arranca así), con las luces del mundo y su parpadeo; **+/-** cambia la altura.
-Las entidades (MAIA, los flotantes) todavía no salen en la primera persona. En la Alienware, a 384x216 sobre un
+está la muestra (`?explorar=1&altura=12` arranca así), con las luces del mundo y su parpadeo; **+/-** cambia la altura.
+Las entidades (la muestra, los flotantes) todavía no salen en la primera persona. En la Alienware, a 384x216 sobre un
 mundo de 640x480 con luces: ~30 ms por cuadro (escena ~16, luz ~11, capas ~3).
 
 Pendiente si Explorar llega a un juego: quitar las dos esperas de leer de la GPU (la escena y la luz se leen con

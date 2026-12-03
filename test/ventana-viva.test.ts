@@ -507,7 +507,7 @@ describe('ventana viva', () => {
     const settle = () => { frame(); for (let k = 0; k < 20000 && (win.busy || budget.pending || win.turning); k++) frame(); };
     settle();
     win.turnTo(1); settle();
-    // En el giro 1: una torre junto a MAIA, y su rehorneado queda en la cola sin correr
+    // En el giro 1: una torre junto a la muestra, y su rehorneado queda en la cola sin correr
     const old = win.baked;
     for (let y = TV / 2 - 3; y < TV / 2 + 3; y++) for (let x = TV / 2 + 4; x < TV / 2 + 10; x++) {
       const [lx, ly] = win.toLocal(x, y), h = win.store.height[ly * win.store.width + lx]!;
@@ -535,7 +535,7 @@ describe('ventana viva', () => {
     const settle = () => { frame(); for (let k = 0; k < 20000 && (win.busy || budget.pending || win.turning); k++) frame(); };
     settle();
     win.turnTo(1); settle();
-    // En el giro 1: una torre junto a MAIA; su rehorneado (con lo expuesto por preparar) va a una cola llena que no llega
+    // En el giro 1: una torre junto a la muestra; su rehorneado (con lo expuesto por preparar) va a una cola llena que no llega
     // a él antes del giro siguiente. (Aparte, para que nada de esta función quede en la pila al recoger)
     const full = new FrameBudget(3, () => 0);
     const queueOld = (): { ref: WeakRef<Baked>; n: number } => {
@@ -637,7 +637,7 @@ describe('ventana viva', () => {
         if (!still) { x += dir * 0.7; if (x > TV * 1.5) dir = -1; else if (x < TV / 2) dir = 1; }
         win.update(x, TV / 2, budget);
         if (!still) {
-          // (el juego: algo cambia junto a MAIA, y su rehorneado a la cola con near, como lo editado)
+          // (el juego: algo cambia junto a la muestra, y su rehorneado a la cola con near, como lo editado)
           const [fx, fy] = win.toLocal(x + 3, TV / 2 + (turns % 5)), lx = Math.floor(fx), ly = Math.floor(fy);
           if (lx > 0 && ly > 0 && lx < win.store.width && ly < win.store.depth) { const h = win.store.height[ly * win.store.width + lx]!; if (h > 1) win.store.set(lx, ly, h - 1, (turns & 1) + 1); }
           if (win.baked.source.changedSince(win.baked.version).length) for (const j of rebakeChangedJobs(win.baked, win.view.bakeable().lights, { near: { x: 32, y: 32 } })) budget.push(j);

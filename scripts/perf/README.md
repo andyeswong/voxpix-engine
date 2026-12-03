@@ -49,7 +49,7 @@ Antes, con el cuadro en CPU: 43-77 ms por cuadro y p95 de 67-133 ms.
 
 ## Multitud (app/multitud.html), 2026-10-24
 
-N MAIAs andando en círculo con su walk, pintadas por el compositor (`?n=200`, `?ruta=cpu`, `?tema=`, `?sombras=0`).
+N muestras andando en círculo con su walk, pintadas por el compositor (`?n=200`, `?ruta=cpu`, `?tema=`, `?sombras=0`).
 Las entidades son quads instanciados con un atlas de sprites; la luz de cada una va en el shader. Sombra de verdad
 solo para las 8 más cercanas al centro; de contacto, todas. Edge con GPU (`-Gpu`).
 
@@ -64,7 +64,7 @@ Sigue valiendo el aviso de arriba: el freno no frena la GPU, la aceptación es e
 
 ## Corte al componer (app/seccion.html), 2026-11-16
 
-MAIA andando por el túnel de `scripts/tunel.ts` a 5 bloques/s con la sección por franjas (`SectionPainter`) en la cola de
+La muestra andando por el túnel de `scripts/tunel.ts` a 5 bloques/s con la sección por franjas (`SectionPainter`) en la cola de
 la vista. `?medir=4,16,24,48&n=360` corre sin esperar al reloj: andar sin corte y con el corte de cada ancho. Por cuadro,
 el paso del mundo, la cola, la capa y el cuadro de la GPU esperado (`read`); separa lo de antes de que aparezca la sección
 de lo de andar con todo pintado. Lo deja en `window.__seccion`, que recoge `seccion.ps1` (como `perf.ps1`, con `-Gpu` y `-Rate`). Las cifras, en
