@@ -51,7 +51,11 @@ directamente:
     bun add voxpix@github:andyeswong/voxpix-engine#<commit>
 
 En Vite, Vitest y `tsconfig`, un alias `@voxpix` -> `node_modules/voxpix/src` (y `pxl-core` ->
-`node_modules/voxpix/vendor/pxl/src/core/index.ts` si usas el puente con pxl). Las piezas para un juego:
+`node_modules/voxpix/vendor/pxl/src/core/index.ts` si usas el puente con pxl). En Vite, además, sin descubrir
+dependencias: el motor es TypeScript dentro de `node_modules`, el escaneo de dependencias lo lee como JavaScript y el
+servidor de desarrollo se cae al arrancar. En `vite.config`, `optimizeDeps: { noDiscovery: true, include: [...] }`,
+con la lista de las dependencias de tu juego que sí hay que preempaquetar (por ejemplo `['vue']`). Las piezas para un
+juego:
 - `world/state` (el mundo y sus entidades), `world/build` y `world/bake` (construir y hornear un escenario),
   `view/compositor` (el cuadro por GPU o CPU), `runtime/runtime` (el tick y el bucle fijo) y `worldgen` (mapas por
   semilla);
