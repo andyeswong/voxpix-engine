@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { Model, material, type Palette } from '../src/core';
 import { StaticVoxels, WorldState } from '../src/world/state';
 import { BlockSet, BlockGrid } from '../src/world/blocks';
-import { addStructure, placeStructure, structureCells } from '../src/world/structure';
+import { addStructure, placeStructure, structureCells, pieceLight } from '../src/world/structure';
 import type { Yaw } from '../src/world/edit';
 
 const N = 4;
@@ -139,5 +139,48 @@ describe('estructuras', () => {
     expect(cells.filter((c) => c[3] === 'aire').map((c) => c.slice(0, 3).join())).toEqual(['1,0,0', '1,1,0']);
     expect(cells.length).toBe(3 * 3 * 2);
     expect(() => structureCells(s, 90)).toThrow(/giro 90/);
+  });
+
+  // Con una rampa emisiva (un farol) en el set: la casa con una ventana encendida en la celda de la esquina (0, 0, 0)
+  const LPAL: Palette = { ramps: [...PAL.ramps, { name: 'luz', colors: ['#806020', '#ffe080'], emissive: true }] };
+  const litHouse = (): Model => {
+    const m = new Model(LPAL, 'casa');
+    for (const [x, y, z] of [...house().entries()]) m.set(x, y, z, material(0, 1));
+    m.set(-6, -5, 2, material(3, 1)); m.set(-6, -4, 2, material(3, 1));          // dos vóxeles de luz en la pared de x -6
+    return m;
+  };
+  const litWorld = () => {
+    const s = new StaticVoxels(LPAL, 32, 32, 0, 23);
+    const st = new WorldState(s, [], null), bs = new BlockSet('prueba', N, LPAL);
+    return { st, grid: new BlockGrid(st, bs), set: bs };
+  };
+
+  it('una pieza con vóxeles de rampa emisiva emite una luz desde su centro, con su color; las demás no', () => {
+    const w = litWorld();
+    const s = addStructure(w.set, 'casa', litHouse());
+    const lit = s.layouts[0]!.pieces.filter((p) => w.set.get(p.type).props.emits);
+    expect(lit.map((p) => p.cell.join())).toEqual(['0,0,0']);
+    const e = w.set.get(lit[0]!.type).props.emits!;
+    expect(e.kind).toBe('lamp');
+    expect(e.at).toEqual([0.5, 2, 2.5]);                           // (0, 1, 2) y (0, 2, 2) en la celda, con su medio
+    expect(e.color).toEqual([1, 0xe0 / 0xff, 0x80 / 0xff]);
+    expect(pieceLight([[0, 0, 0, material(0, 1)]], LPAL)).toBeNull();
+    // Sin luz si se pide, y un emits a mano manda
+    const w2 = litWorld(), s2 = addStructure(w2.set, 'casa', litHouse(), { light: false });
+    expect(s2.layouts[0]!.pieces.filter((p) => w2.set.get(p.type).props.emits).length).toBe(0);
+    const w3 = litWorld(), s3 = addStructure(w3.set, 'casa', litHouse(), { light: { kind: 'torch', radius: 40 } });
+    expect(w3.set.get(s3.layouts[0]!.pieces[0]!.type).props.emits).toMatchObject({ kind: 'torch', radius: 40 });
+  });
+
+  for (const yaw of [0, 90, 180, 270] as Yaw[]) it(`giro ${yaw}: puesta en la rejilla, su luz queda en el centro de sus vóxeles de luz en el mundo`, () => {
+    const w = litWorld();
+    const s = addStructure(w.set, 'casa', litHouse());
+    placeStructure(w.grid, s, [2, 1, 1], yaw);
+    const lights = [...w.st.lights];
+    expect(lights.length).toBe(1);
+    let n = 0, cx = 0, cy = 0, cz = 0;
+    for (const [x, y, z, v] of w.st.solid.entries()) if (LPAL.ramps[(v - 1) >> 4]!.emissive) { n++; cx += x + 0.5; cy += y + 0.5; cz += z + 0.5; }
+    expect(n).toBe(2);
+    expect([lights[0]!.x, lights[0]!.y, lights[0]!.z]).toEqual([cx / n, cy / n, cz / n]);
   });
 });
