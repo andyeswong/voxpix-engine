@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { material, type Palette } from '../src/core';
 import { StaticVoxels, WorldState } from '../src/world/state';
 import { WorldView } from '../src/world/view';
-import { bakeWorld, rebakeChangedJobs, REBAKE_TILE, type Baked } from '../src/world/bake';
+import { bakeWorld, rebakeChangedJobs, rebakeJobs, REBAKE_TILE, type Baked } from '../src/world/bake';
 import { FrameBudget } from '../src/view/budget';
 import { BlockSet, type VoxsetFile } from '../src/world/blocks';
 import { LiveWindow, type Trozo } from '../src/world/live';
@@ -101,5 +101,15 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
     expect(far.length).toBeGreaterThan(0);
     for (const f of far) expect(c0).toBeLessThanOrEqual(f);
     expect(Math.max(...far)).toBeGreaterThan(c0);
+  });
+
+  it('pedido otra vez antes de acabar (cada trozo que se escribe vuelve a pedir sus teselas): el sustituido no deja ficha', () => {
+    const { st, b } = world();
+    const all = Array.from({ length: st.cols * st.rows }, (_, c) => c);
+    // (lo mismo dos veces: las teselas salen otra vez, con la misma clave)
+    const first = rebakeJobs(b, all, []), second = rebakeJobs(b, all, []);
+    expect(first.some((j) => second.some((k) => k.key === j.key))).toBe(true);
+    for (const jobs of [second, first]) for (const j of jobs) while (!j.dead?.() && !j.run(Infinity));
+    expect(b.pendingPlans?.size ?? 0).toBe(0);
   });
 });

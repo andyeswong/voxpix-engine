@@ -78,6 +78,9 @@ export interface Baked {
   // hacer nada) y sus trozos se vuelven a marcar como cambiados ya corridos. Antes el cambio esperaba a que se vaciara
   // toda la cola, y a 60 cuadros por segundo eso tardaba más que cruzar un trozo
   pendingPlans?: Map<object, Plan[]>;
+  // Los planes de recuadros y cielos sustituidos por otro de su clave: fuera de pendingPlans (el velo y LiveWindow.ready
+  // no los esperan), pero el siguiente corrimiento los vuelve a marcar, una vez (cancelRebakes)
+  supersededPlans?: Plan[];
   rebakeEpoch?: number;
   // Con { sky: true }: cuánto cielo ve la cara de cada píxel, de 0 a SKY_RAYS (los rayos que llegan arriba). Al
   // componer, con Frame2DOptions.cave, la luz ambiente va de la de cueva (0) a la de siempre (todo el cielo)
@@ -1008,6 +1011,12 @@ export const REBAKE_TILE = 4;
 
 // clip: solo los píxeles de ese recuadro de la imagen (LiveWindow.turnTo: lo que se ve). Lo de su borde (1 píxel) puede
 // quedar sin contorno bien hecho: quien recorta rehornea después los trozos que se salen de él
+// Apunta los planes de algo sustituido para el siguiente corrimiento (cancelRebakes), sin repetir los iguales: un corte
+// puesto en cada cuadro pide lo mismo una y otra vez
+function noteSuperseded(b: Baked, plans: readonly Plan[]): void {
+  const l = (b.supersededPlans ??= []);
+  for (const p of plans) if (!l.some((q) => q.X0 === p.X0 && q.Y0 === p.Y0 && q.X1 === p.X1 && q.Y1 === p.Y1 && q.Z0 === p.Z0 && q.Z1 === p.Z1)) l.push(p);
+}
 export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly WorldLight[], boxes?: ReadonlyMap<number, Box3>, shape: RebakeShape = {}, clip?: ScreenRect): ViewJob[] {
   const BAND = shape.band ?? RECT_BAND;
   const fixed = new Map<LightId, WorldLight>();
@@ -1098,7 +1107,16 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     // (acabado, descartado o sustituido: cuenta una vez para su tanda, y deja su clave)
     // (lo pedido fuera que ya no hace falta: que no se pinte)
     const settle = () => { if (counted) return; counted = true; if (ticket) { ticket.cancel?.(); ticket = null; } movedKeys.delete(key); release(key, superseded); doneOne(); };
-    const superseded = () => { out = true; settle(); };
+    // (sustituido por otro de su clave, que pinta los mismos píxeles: su ficha se va, y sus planes quedan para el siguiente
+    // corrimiento (noteSuperseded). Cada trozo escrito vuelve a pedir sus teselas con la misma clave: la ficha quedaba
+    // huérfana y el velo de carga tapaba sus trozos hasta el siguiente corrimiento. No pasa sus planes al que lo sustituye:
+    // al correrse la ventana solo se corre el plan propio de cada recuadro, y los heredados quedaban con las coordenadas
+    // de antes)
+    const superseded = () => {
+      const mine = pp.get(token);
+      if (mine) { noteSuperseded(b, mine); pp.delete(token); }
+      out = true; settle();
+    };
     claim(key, superseded);
     // ¿Lo que pintó ya no vale? Si cambió algo del núcleo, sí. Si solo cambió el margen (un vecino escrito: al andar, el
     // trozo que entra al lado), solo si desde que empezó se publicó otro recuadro encima (si no, el rehorneado de ese vecino,
@@ -1418,7 +1436,12 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     let skyKey = `sky:${r.x0},${r.y0},${r.x1},${r.y1}`;
     if (movedKeys.has(skyKey)) skyKey += `#${++movedSerial}`;
     const skySettle = () => { if (skyCounted) return; skyCounted = true; if (skyTicket) { skyTicket.cancel?.(); skyTicket = null; } movedKeys.delete(skyKey); release(skyKey, skySuperseded); doneOne(); };
-    const skySuperseded = () => { skyOut = true; skySettle(); };
+    // (sustituido por otro de su clave: como los recuadros)
+    const skySuperseded = () => {
+      const mine = pp.get(st);
+      if (mine) { noteSuperseded(b, mine); pp.delete(st); }
+      skyOut = true; skySettle();
+    };
     claim(skyKey, skySuperseded);
     // (al correrse la ventana: el recuadro y lo que lee, a su sitio nuevo, y se calcula de nuevo; es barato)
     batch.left++;
@@ -1811,6 +1834,11 @@ function changedBoxes(b: Baked): { chunks: number[]; boxes: Map<number, Box3> } 
 // Descarta el rehorneado de la cola (sus trabajos acaban sin hacer nada) y devuelve las cajas de lo que iba a rehacer
 export function cancelRebakes(b: Baked): Plan[] {
   const plans = [...(b.pendingPlans?.values() ?? [])].flat();
+  // (y los de lo sustituido: el sustituto pinta los mismos píxeles, pero al correrse la ventana con un corte a medias una
+  // columna de la costura quedaba con lo de antes si no se volvían a marcar (test/ventana-viva.test.ts, el corte de casa de
+  // muñecas). Antes iban en pendingPlans, huérfanos: el siguiente corrimiento los volvía a marcar, pero hasta entonces el
+  // velo y LiveWindow.ready los esperaban)
+  if (b.supersededPlans?.length) { plans.push(...b.supersededPlans); b.supersededPlans = []; }
   b.rebakeEpoch = (b.rebakeEpoch ?? 0) + 1;
   b.rectsBusy?.clear(); b.lightWork?.clear(); b.pendingLights?.clear(); b.pendingPlans?.clear();
   return plans;

@@ -148,6 +148,10 @@ cada trozo entero).
   (`merge` junta columnas seguidas), que la cola pintaba en ~13 s con el velo de carga tapando toda su zona; partido,
   cada tesela se publica sola y el velo se abre desde el jugador (`test/rehorneado-teselas.test.ts`). Lo pintado es lo
   mismo; más teselas son más bordes (contorno y cielo por recuadro).
+- Cada trozo que se escribe vuelve a pedir sus teselas con la misma clave: lo sustituido deja su ficha de
+  `pendingPlans` (si no, quedaba huérfana y el velo de carga tapaba sus trozos hasta el siguiente corrimiento) y sus
+  planes van a `Baked.supersededPlans`, que el siguiente corrimiento vuelve a marcar (sin eso, con un corte a medias, una
+  columna de la costura se quedaba con lo de antes; la raíz de esa costura no está encontrada).
 - La ventana viva rehornea lo suyo del giro que se ve con `near` (el objetivo) en la carga del principio y, ahora, también
   tras un giro hasta que se acaba ese rehorneado: lo demás del giro va del objetivo hacia fuera, lo de la pantalla en la
   fase cercana de la cola, y el velo se abre desde él. Fuera de eso, sin `near`: lo cercano se pinta en el principal y
