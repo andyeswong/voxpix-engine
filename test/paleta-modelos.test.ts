@@ -5,7 +5,7 @@
 // Una rampa con el mismo nombre y colores pero emisiva es otra. El valor de cada vóxel de la entidad sigue apuntando a
 // una rampa igual a la suya
 import { describe, it, expect } from 'vitest';
-import { Model, material, decode, clipsFromFile, type Palette, type ModelFileV2 } from '../src/core';
+import { Model, material, decode, clipsFromFile, MAX_RAMPS, type Palette, type ModelFileV2 } from '../src/core';
 import { StaticVoxels, WorldState } from '../src/world/state';
 
 const WORLD: Palette = { ramps: [
@@ -85,5 +85,22 @@ describe('la paleta del mundo con los modelos', () => {
     expect(w.palette.ramps.map((r) => r.name)).toEqual(['piedra', 'hierba', 'piel', 'camisa']);
     remapsRight(w, 'm');
     expect(w.models.worldPalette().ramps.map((r) => r.name)).toEqual(['piedra', 'hierba']);
+  });
+
+  it('las rampas de las entidades no gastan huecos de la paleta de los vóxeles del mundo (la de los materiales)', () => {
+    // Un mundo de 43 rampas y entidades con 28 propias: juntas pasarían de MAX_RAMPS
+    const world: Palette = { ramps: Array.from({ length: 43 }, (_, i) => ({ name: `m${i}`, colors: ['#101010', `#${(20 + i).toString(16).padStart(2, '0')}4040`] })) };
+    const w = new WorldState(new StaticVoxels(world, 16, 16, 0, 15), [], null);
+    const solid = w.solid.palette;
+    for (let k = 0; k < 7; k++) {
+      const pal: Palette = { ramps: Array.from({ length: 4 }, (_, i) => ({ name: `e${k}-${i}`, colors: ['#202020', `#${(40 + k * 4 + i).toString(16).padStart(2, '0')}8080`] })) };
+      const m = new Model(pal, `ent${k}`);
+      for (let i = 0; i < 4; i++) m.set(0, 0, i, material(i, 1));
+      w.entities.add({ id: `e${k}`, model: m, x: 2, y: 2, z: 0 });
+      remapsRight(w, `e${k}`);
+    }
+    expect(w.palette.ramps.length).toBe(43 + 28);
+    expect(w.solid.palette).toBe(solid);                            // la de los vóxeles, la misma
+    expect(w.solid.palette.ramps.length).toBeLessThanOrEqual(MAX_RAMPS);
   });
 });

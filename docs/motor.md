@@ -919,14 +919,17 @@ state.entities.remove(id);
 - Una entidad cuyo modelo no tiene vóxeles (un cuadro de animación vacío, un modelo aún sin cargar) no se pinta, no da
   sombra ni sombra de contacto, y la consola lo avisa una vez por modelo. Antes, en la GPU, su caja vacía rompía el
   cuadro (`RangeError: Invalid typed array length: -Infinity` en `syncOcc`).
-- Las rampas de los modelos de las entidades van a la paleta del mundo (`state.palette`), detrás de las suyas. Cada
+- Las rampas de los modelos de las entidades van a la paleta del estado (`state.palette`, la de la vista con entidades,
+  `state.view`), detrás de las del mundo, y no a la de sus vóxeles (`state.solid.palette`, la de los materiales del
+  mundo, con sus `MAX_RAMPS` huecos): las entidades se pintan con la paleta de su modelo. Cada
   rampa va a la que sea igual en todo (nombre, colores, emisiva, material y props), y si no hay ninguna, al final: los
   cuadros de una animación (cada uno con su paleta al leer el fichero), copias de una paleta o el mismo personaje con
   un objeto en la mano comparten rampas en vez de repetirlas. Antes cada paleta distinta (el objeto) añadía todas las
   suyas, y en una partida la paleta pasaba de `MAX_RAMPS` (64), donde las rampas ya no tienen material. Una rampa
   igual pero emisiva (el destello de un golpe) es otra. El valor de un vóxel de una entidad en el mundo es
   `WorldState.remap(e, v)`, con `e.rampMap` (`rampOffset` queda por compatibilidad: sus rampas ya no van seguidas por
-  fuerza) (`test/paleta-modelos.test.ts`).
+  fuerza) (`test/paleta-modelos.test.ts`). En la vista con entidades de la exploración 3D (`frame3d`), las que pasen de la
+  64 en `state.palette` siguen sin material.
 - `facing` puede ser negativo o pasar de una vuelta: el cuerpo que da sombra va girado a su cuarto de vuelta más
   cercano. Un valor que no es un número cuenta como 0.
 
