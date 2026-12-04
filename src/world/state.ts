@@ -1363,10 +1363,12 @@ export class ModelRegistry {
         if (j === undefined) { j = w.palette.ramps.length + added.length; added.push(r); this.rampIndex.set(k, j); }
         return j;
       });
-      if (added.length) {
-        w.palette = { ...w.palette, ramps: [...w.palette.ramps, ...added] };
-        w.solid.palette = w.palette;
-      }
+      // Las rampas nuevas van a la paleta del estado (state.palette: la de la vista con entidades, state.view, frame3d) y
+      // NO a la de los vóxeles del mundo (solid.palette): esa es la de los materiales del mundo (la colisión, el agua, la
+      // luz horneada, el viento, el tinte), con sus MAX_RAMPS (64) huecos. Antes iban a las dos, y con un personaje, un
+      // enemigo y su destello un mundo de 43 rampas pasaba de 64: las de más allá no tenían material. Las entidades se
+      // pintan con la paleta de su modelo; esta solo les da un sitio en la vista
+      if (added.length) w.palette = { ...w.palette, ramps: [...w.palette.ramps, ...added] };
       this.paletteMap.set(model.palette, map);
     }
     this.maps.push(map);
