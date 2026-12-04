@@ -10,7 +10,7 @@
 // SIMULACIÓN DETERMINISTA (acordada con el runtime): el runtime lleva el tick (entrada -> mover entidades -> eventos ->
 // world.step()). step() avanza 1/60 s fijo, sin reloj ni Math.random: el azar es un mulberry32 del estado, sembrado
 // con la semilla de la partida. Misma semilla y mismos eventos dan la misma huella (hash).
-import type { Palette, VoxelSource } from '../core';
+import type { Palette, Ramp, VoxelSource } from '../core';
 import { decode, key, unkey, materialsOf, type MaterialTable } from '../core';
 import type { WorldLight, Fountain } from './build';
 import type { WaterLayer, WaterState } from './water';
@@ -1183,7 +1183,8 @@ export interface Entity {
   // Da sombra de verdad con las luces del mundo. Como mucho MAX_CASTERS por cuadro (frame2d.ts): las 'always'
   // siempre (p. ej. el personaje), y el resto de las true, por cercanía al centro de la vista
   castsShadow: ShadowMode;
-  rampOffset: number;        // dónde empiezan sus rampas en la paleta del mundo
+  rampOffset: number;        // compatibilidad: dónde va su primera rampa en la paleta del mundo (las demás, en rampMap)
+  rampMap?: Int16Array | null; // dónde va cada una de sus rampas en la paleta del mundo (sin él: rampOffset + rampa)
   // Tinte plano temporal (r, g, b de 0 a 1), p. ej. el destello de un golpe: sus vóxeles se pintan de ese color, con
   // luz propia, y el contorno se queda. Solo aspecto: no entra en la huella ni hace falta guardarlo (lo pone la vista)
   tint?: readonly [number, number, number] | null;
@@ -1205,7 +1206,7 @@ export class EntityList extends Array<Entity> {
     const modelId = typeof o.model === 'number' ? o.model : w.models.register(o.model);
     const model = w.models.get(modelId);
     const id = o.id ?? this.next++;
-    this.push({ id, modelId, model, x: o.x, y: o.y, z: o.z, yaw: o.facing ?? 0, castsShadow: o.castsShadow ?? true, rampOffset: w.models.rampOffset(modelId) });
+    this.push({ id, modelId, model, x: o.x, y: o.y, z: o.z, yaw: o.facing ?? 0, castsShadow: o.castsShadow ?? true, rampOffset: w.models.rampOffset(modelId), rampMap: w.models.rampMap(modelId) });
     this.indexed = -1;
     return id;
   }
@@ -1250,6 +1251,7 @@ export class EntityList extends Array<Entity> {
     e.modelId = modelId;
     e.model = w.models.get(modelId);
     e.rampOffset = w.models.rampOffset(modelId);
+    e.rampMap = w.models.rampMap(modelId);
     w.touchArea(e.x, e.y, ENTITY_REACH);
   }
   remove(id: EntityId): void {
@@ -1310,11 +1312,22 @@ export class LightList extends Array<WorldLight> {
 }
 
 // Registro de modelos: el estado guarda ids (serializable); las rampas de cada modelo se suman una vez a la paleta
+// Una rampa por su contenido entero: dos con el mismo nombre y colores pero distinta emisiva, material o props son
+// distintas (el destello de un golpe marca emisivas las mismas rampas)
+function rampKey(r: Ramp): string {
+  const sorted = (o: unknown): unknown => (o && typeof o === 'object' && !Array.isArray(o)
+    ? Object.fromEntries(Object.keys(o).sort().filter((k) => (o as Record<string, unknown>)[k] !== undefined).map((k) => [k, sorted((o as Record<string, unknown>)[k])]))
+    : o);
+  return JSON.stringify(sorted({ ...r, colors: r.colors.map((c) => c.toLowerCase()), emissive: !!r.emissive }));
+}
+
 export class ModelRegistry {
   private list: VoxelSource[] = [];
-  private offsets: number[] = [];
-  // Los modelos que comparten paleta (p. ej. los cuadros de una animación) comparten sus rampas en la del mundo
-  private paletteOffset = new Map<object, number>();
+  // Por modelo, dónde va cada una de sus rampas en la paleta del mundo (null: la del propio mundo, tal cual)
+  private maps: Array<Int16Array | null> = [];
+  // Por paleta (el objeto), su mapa; y por rampa (su contenido), su sitio en la del mundo
+  private paletteMap = new Map<object, Int16Array | null>();
+  private rampIndex = new Map<string, number>();
   // Cuántas rampas son del mundo (las de los modelos van detrás); null mientras no se haya sumado ninguna
   private own: number | null = null;
   private ownPalette: Palette | null = null;
@@ -1334,17 +1347,29 @@ export class ModelRegistry {
     const i = this.list.indexOf(model);
     if (i >= 0) return i;
     const w = this.owner;
-    let off = this.paletteOffset.get(model.palette);
+    let map = this.paletteMap.get(model.palette);
     // Con la paleta del propio mundo (p. ej. un trozo del mundo que cae, world/fall.ts): sus rampas ya están
-    if (off === undefined && (model.palette === w.palette || model.palette === this.ownPalette)) off = 0;
-    if (off === undefined) {
-      off = w.palette.ramps.length;
-      this.own ??= off;
-      this.paletteOffset.set(model.palette, off);
-      w.palette = { ...w.palette, ramps: [...w.palette.ramps, ...model.palette.ramps] };
-      w.solid.palette = w.palette;
+    if (map === undefined && (model.palette === w.palette || model.palette === this.ownPalette)) map = null;
+    if (map === undefined) {
+      // Cada rampa del modelo, a la del mundo que sea igual en todo (nombre, colores, emisiva, material y props), o al
+      // final si no hay ninguna: los cuadros de una animación, cada uno con su paleta, o el mismo personaje con un
+      // objeto distinto en la mano, comparten las rampas en vez de repetirlas (la paleta del mundo no crece sin fin)
+      this.own ??= w.palette.ramps.length;
+      if (this.rampIndex.size === 0) w.palette.ramps.forEach((r, j) => { if (!this.rampIndex.has(rampKey(r))) this.rampIndex.set(rampKey(r), j); });
+      const added: Ramp[] = [];
+      map = Int16Array.from(model.palette.ramps, (r) => {
+        const k = rampKey(r);
+        let j = this.rampIndex.get(k);
+        if (j === undefined) { j = w.palette.ramps.length + added.length; added.push(r); this.rampIndex.set(k, j); }
+        return j;
+      });
+      if (added.length) {
+        w.palette = { ...w.palette, ramps: [...w.palette.ramps, ...added] };
+        w.solid.palette = w.palette;
+      }
+      this.paletteMap.set(model.palette, map);
     }
-    this.offsets.push(off);
+    this.maps.push(map);
     this.list.push(model);
     return this.list.length - 1;
   }
@@ -1353,7 +1378,11 @@ export class ModelRegistry {
     if (!m) throw new Error(`no hay modelo ${id}`);
     return m;
   }
-  rampOffset(id: number): number { return this.offsets[id]!; }
+  // Dónde va cada rampa del modelo en la paleta del mundo (null: en la misma, sin cambio)
+  rampMap(id: number): Int16Array | null { return this.maps[id]!; }
+  // Compatibilidad: dónde empieza la primera de sus rampas (0 con la paleta del mundo). Las demás no tienen por qué ir
+  // seguidas: para pasar un valor, rampMap (o WorldState.remap)
+  rampOffset(id: number): number { const m = this.maps[id]; return m ? m[0] ?? 0 : 0; }
 }
 
 export interface ViewRegion { x0: number; y0: number; x1: number; y1: number }
@@ -1489,7 +1518,8 @@ export class WorldState {
   // Material de una entidad en la paleta del mundo
   static remap(e: Entity, v: number): number {
     const { ramp, tone } = decode(v);
-    return (e.rampOffset + ramp) * 16 + tone + 1;
+    const m = e.rampMap;
+    return ((m ? m[ramp]! : e.rampOffset + ramp)) * 16 + tone + 1;
   }
 
   // ---- lo que ve un renderizador: lo estático, las entidades y el agua, compuestos al vuelo y sin copias
@@ -1768,7 +1798,7 @@ export class WorldState {
     this.entities.length = 0;
     for (const se of s.entities) {
       const model = this.models.get(se.modelId);
-      this.entities.push({ id: se.id, modelId: se.modelId, model, x: se.x, y: se.y, z: se.z, yaw: se.yaw, castsShadow: se.castsShadow, rampOffset: this.models.rampOffset(se.modelId) });
+      this.entities.push({ id: se.id, modelId: se.modelId, model, x: se.x, y: se.y, z: se.z, yaw: se.yaw, castsShadow: se.castsShadow, rampOffset: this.models.rampOffset(se.modelId), rampMap: this.models.rampMap(se.modelId) });
     }
     this.lights.length = 0;
     this.lights.push(...s.lights.map((l) => ({ ...l })));
