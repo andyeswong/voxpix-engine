@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { material } from '../src/core';
 import { StaticVoxels, WorldState } from '../src/world/state';
-import { WaterLayer, waterRows } from '../src/world/water';
+import { WaterLayer, waterRows, warmShift } from '../src/world/water';
 import { bakeWorld } from '../src/world/bake';
 import { frame2D } from '../src/world/frame2d';
 import type { World } from '../src/world/build';
@@ -66,5 +66,30 @@ describe('el destello del agua', () => {
       expect([amber[i * 4], amber[i * 4 + 1], amber[i * 4 + 2]]).toEqual(want);
     }
     expect(n).toBeGreaterThan(0);
+  });
+
+  it('la superficie bajo una luz cercana tira a su color: con luz blanca, igual que sin luces; con una ámbar, a ámbar', () => {
+    expect(warmShift(2, 2, 2)).toEqual([0, 0, 0]);
+    expect(warmShift(0, 0, 0)).toEqual([0, 0, 0]);
+    const w = lake();
+    const layer = new WaterLayer(w);
+    const b = bakeWorld(w, { topZ: 20, incline: 0.5 });
+    const vw = 120, vh = 90, vx = 40, [, py] = b.cam.project(100, 200, 1), vy = Math.floor(py - vh / 2);
+    const draw = (color: readonly [number, number, number] | null) => {
+      const view = new Uint8ClampedArray(vw * vh * 4), depth = new Float32Array(vw * vh).fill(Infinity), total = new Float32Array(vw * vh * 3);
+      layer.draw(b, view, depth, total, vx, vy, vw, vh, [0.2, 0.2, 0.2], 0, color ? [{ id: 1, kind: 'lamp', x: 100, y: 200, z: 8, radius: 80, intensity: 3, color }] : []);
+      return view;
+    };
+    const none = draw(null), white = draw([1, 1, 1]), amber = draw([1, 0.625, 0.25]);
+    const t4 = (layer as unknown as { tones: number[][] }).tones[4]!;
+    let same = 0, warmer = 0, other = 0;
+    for (let i = 0; i < vw * vh; i++) {
+      if (white[i * 4] === t4[0] && white[i * 4 + 1] === t4[1] && white[i * 4 + 2] === t4[2]) continue;   // (los destellos)
+      if (white[i * 4] !== none[i * 4] || white[i * 4 + 1] !== none[i * 4 + 1] || white[i * 4 + 2] !== none[i * 4 + 2]) other++; else same++;
+      if (amber[i * 4]! > none[i * 4]! && amber[i * 4 + 2]! < none[i * 4 + 2]!) warmer++;
+    }
+    expect(other).toBe(0);
+    expect(same).toBeGreaterThan(0);
+    expect(warmer).toBeGreaterThan(100);
   });
 });

@@ -775,6 +775,21 @@ export function waterDepthRects(ch: { all: boolean; shift: readonly [number, num
 // Cuánto de "hondo" tiene una celda para su color: 0 hasta DEEP_FROM de profundidad media (la de las celdas con agua
 // a DEEP_R o menos), 1 desde DEEP_TO
 export const DEEP_FROM = 3, DEEP_TO = 6, DEEP_R = 2;
+// El tinte de las luces cercanas en la superficie: el matiz de las luces de bloque y puntuales que la alcanzan (su color con
+// el canal más alto a 1, menos su luminancia: la luz blanca no tiene), por una fracción de WARM_K por su brillo, hasta
+// WARM_MAX. El sol y el ambiente no entran: de día y con luz blanca, el agua queda igual. Sin él, una farola ámbar dejaba
+// el agua azul (la superficie es su tono por la luz, con tope 1 por canal)
+export const WARM_K = 0.15, WARM_MAX = 0.2;
+// El desplazamiento del tinte por canal (entero, igual en la CPU y en la GPU): pl, la luz de esas fuentes en el punto
+export function warmShift(pr: number, pg: number, pb: number): [number, number, number] {
+  const m = Math.max(pr, pg, pb);
+  if (!(m > 0)) return [0, 0, 0];
+  const a = Math.floor(Math.min(WARM_MAX, WARM_K * m) * 64 + 0.5);
+  const hr = Math.floor((pr / m) * 256 + 0.5), hg = Math.floor((pg / m) * 256 + 0.5), hb = Math.floor((pb / m) * 256 + 0.5);
+  const L = 5 * hr + 9 * hg + 2 * hb;                                   // la luminancia, en 1/4096
+  const d = (h: number) => Math.floor((a * (h * 16 - L) * 255) / 262144 + 0.5);
+  return [d(hr), d(hg), d(hb)];
+}
 function deepness(sim: WaterGrid['sim'], gw: number, gh: number, gx: number, gy: number): number {
   let sum = 0, n = 0;
   for (let dy = -DEEP_R; dy <= DEEP_R; dy++) for (let dx = -DEEP_R; dx <= DEEP_R; dx++) {
@@ -955,7 +970,7 @@ export function drawWater(w: WaterGrid, b: Baked, view: Uint8ClampedArray, depth
     const alphaFor = (tn: number) => (!w.basin[i] ? Math.min(0.6, d) : d >= 1.5 ? 1 : Math.min(1, 0.45 + d * 0.35 + (tn === 4 ? 0.4 : 0)));
     // Luz difusa en la superficie, su brillo especular, y la que atraviesa hasta el fondo (cáusticas)
     const glow = w.glow ?? 0;
-    let lr = Math.max(glow, ambient[0] * 1.25), lg = Math.max(glow, ambient[1] * 1.25), lb = Math.max(glow, ambient[2] * 1.3), spec = 0, sr = 0, sg = 0, sb = 0;
+    let lr = Math.max(glow, ambient[0] * 1.25), lg = Math.max(glow, ambient[1] * 1.25), lb = Math.max(glow, ambient[2] * 1.3), spec = 0, pr = 0, pg = 0, pb = 0, sr = 0, sg = 0, sb = 0;
     const sunHere = look?.sun ? look.sun.look.faces[4]! * cloudShade(look.sun.table, gx * CELL + 1, gy * CELL + 1) : 0;
     const caustic = 1 + Math.max(-0.6, Math.min(2.5, -lap * 6));
     if (total) for (const l of lights) {
@@ -969,6 +984,7 @@ export function drawWater(w: WaterGrid, b: Baked, view: Uint8ClampedArray, depth
       const Lx = dx / dist, Ly = dy / dist, Lz = dz / dist;
       const ndl = Math.max(0, (nx * Lx + ny * Ly + nz * Lz) / nl);
       lr += l.c[0] * kk * (0.4 + 0.6 * ndl); lg += l.c[1] * kk * (0.4 + 0.6 * ndl); lb += l.c[2] * kk * (0.4 + 0.6 * ndl);
+      pr += l.c[0] * kk * (0.4 + 0.6 * ndl); pg += l.c[1] * kk * (0.4 + 0.6 * ndl); pb += l.c[2] * kk * (0.4 + 0.6 * ndl);
       // Blinn-Phong: el vector medio entre la luz y la cámara
       const hx = Lx, hy = Ly + Vy, hz = Lz + Vz, hl = Math.hypot(hx, hy, hz);
       const ndh = Math.max(0, (nx * hx + ny * hy + nz * hz) / (nl * hl));
@@ -978,6 +994,7 @@ export function drawWater(w: WaterGrid, b: Baked, view: Uint8ClampedArray, depth
     // El destello: el tono más claro por el color de las luces que lo dan (su media por brillo, con el canal más alto a 1):
     // con luz blanca, el tono tal cual; con una farola ámbar, ámbar (como glintOf en la GPU)
     const gm = Math.max(sr, sg, sb, 1e-6), glint = [Math.floor(white[0]! * (sr / gm) + 0.5), Math.floor(white[1]! * (sg / gm) + 0.5), Math.floor(white[2]! * (sb / gm) + 0.5)] as const;
+    const warm = warmShift(pr, pg, pb);
     const shift = Math.max(-2, Math.min(2, Math.round(sx * 5)));        // las ondas desplazan el fondo y el reflejo
     // El hielo (waterlook.ts): la distancia de la celda a la orilla, una vez por celda
     const shoreD2 = iceF && w.basin[i] ? iceF[i]! : -1;
@@ -1029,6 +1046,8 @@ export function drawWater(w: WaterGrid, b: Baked, view: Uint8ClampedArray, depth
             break;
           }
         }
+        // El tinte de las luces cercanas (warmShift)
+        cr = Math.max(0, Math.min(255, cr + warm[0])); cg = Math.max(0, Math.min(255, cg + warm[1])); cb = Math.max(0, Math.min(255, cb + warm[2]));
         let sunS = sunHere;
         // Lo sumergido que se ve a través del agua (MaterialProps.aquatic): más teñido cuanto más hondo
         if (look?.clear?.[t]) {
