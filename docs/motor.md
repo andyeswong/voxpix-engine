@@ -158,7 +158,10 @@ cada trozo entero).
     sustituido pasa sus planes al que lo sustituye (si no, su ficha de `pendingPlans` quedaba huérfana, y el velo y
     `LiveWindow.ready` esperaban para siempre).
 - La ventana viva rehornea lo cambiado del giro que se ve con `near` (el objetivo): al andar, al pararse y tras un
-  giro, del objetivo hacia fuera. `rebakeNear: 'turn'` lo deja como antes de esto (solo en la carga del principio y
+  giro, del objetivo hacia fuera. En la carga y tras un giro, en la fase cercana de la cola; al andar y al pararse, sin
+  prioridad (en la fase de lo demás, como sin `near`) pero encolado del objetivo hacia fuera: con su distancia como
+  prioridad se ponía delante de la sección (prioridad 0) y, sin un horno en un worker, se pintaba en el principal (a 6x,
+  el doble de cuadros de más de 25 ms). `rebakeNear: 'turn'` lo deja como antes de esto (solo en la carga del principio y
   tras un giro, hasta que acaba su rehorneado). `near` solo ordena la cola: con un horno en un worker (`BakeWorker`),
   lo que se pinta fuera lo decide su opción `near`, no esta.
 

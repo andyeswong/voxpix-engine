@@ -141,43 +141,44 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
     expect(b.pendingPlans?.size ?? 0).toBe(0);
   });
 
-  it('al andar, lo que rehornea la ventana va por distancia al objetivo (rebakeNear por defecto); con turn, no', () => {
-    const B = 8, ids = ['piedra', 'tierra', 'hierba'];
-    const p2: Palette = { ramps: ids.map((name, i) => ({ name, colors: [`#${(30 + i * 20).toString(16)}2020`, `#${(40 + i * 20).toString(16)}3030`] })) };
-    const cube = (r: number): Array<[number, number, number, number]> => { const o: Array<[number, number, number, number]> = []; for (let z = 0; z < B; z++) for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) o.push([x, y, z, material(r, (x + y + z) % 2)]); return o; };
-    const set = BlockSet.fromJSON({ format: 'voxpix-set', version: 1, name: 't', size: B, palette: p2, blocks: ids.map((id, i) => ({ id, voxels: cube(i) })) } as unknown as VoxsetFile);
-    const spec: RegionSpec = { seed: 2, width: 48, depth: 48, height: 8, surface: { base: 4, amplitude: 2, scale: 6 }, strata: [{ material: set.index('hierba'), depth: 1 }, { material: set.index('tierra'), depth: 1 }, { material: set.index('piedra') }] };
-    const TV = 4 * B;
-    // Las prioridades de los recuadros que la ventana encola al andar, y la distancia de cada uno al objetivo en la imagen
-    const walk = (rebakeNear?: 'always' | 'turn') => {
-      const win = new LiveWindow({ blocks: set, spec, nx: 5, ny: 5, chunk: 4, center: [0, 0] as Trozo, margin: 1, bake: { incline: 0.5, sky: true, outline: 'both' }, viewport: [64, 40], ...(rebakeNear ? { rebakeNear } : {}) });
-      const budget = new FrameBudget(1e6);
-      let x = TV / 2;
-      const y = TV / 2;
-      for (let k = 0; k < 4000 && (win.busy || budget.pending); k++) { win.update(x, y, budget); budget.run(); }
-      const got: Array<{ pri: number; d: number }> = [];
-      const spy = { push: (j: { key: string; priority?: number }) => {
-        const m = /(?:^|\/)rect:(\d+),(\d+),(\d+),(\d+)/.exec(j.key);
-        if (m) {
-          const [lx, ly] = win.toLocal(x, y), [vx, vy] = win.view.camera.pointToView(lx, ly);
-          const cx = Math.max(+m[1]!, Math.min(+m[3]!, vx)), cy = Math.max(+m[2]!, Math.min(+m[4]!, vy));
-          got.push({ pri: j.priority ?? 0, d: Math.hypot(cx - vx, cy - vy) });
-        }
-        budget.push(j as never);
-      } };
-      for (let s = 0; s < 24; s++) { x += TV / 8; win.update(x, y, spy); budget.run(); win.update(x, y, spy); budget.run(); }
-      return got;
-    };
-    const near = walk();
-    expect(near.length).toBeGreaterThan(4);
-    // (sin near, todos con la misma prioridad: el orden de abajo no diría nada)
-    expect(new Set(near.map((g) => g.pri)).size).toBeGreaterThan(1);
-    // (más cerca, antes: entre dos recuadros a distinta distancia, el más cercano no va detrás)
+  // Un mundo de bloques para la ventana viva
+  const B = 8, ids = ['piedra', 'tierra', 'hierba'];
+  const p2: Palette = { ramps: ids.map((name, i) => ({ name, colors: [`#${(30 + i * 20).toString(16)}2020`, `#${(40 + i * 20).toString(16)}3030`] })) };
+  const cube = (r: number): Array<[number, number, number, number]> => { const o: Array<[number, number, number, number]> = []; for (let z = 0; z < B; z++) for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) o.push([x, y, z, material(r, (x + y + z) % 2)]); return o; };
+  const blocks = BlockSet.fromJSON({ format: 'voxpix-set', version: 1, name: 't', size: B, palette: p2, blocks: ids.map((id, i) => ({ id, voxels: cube(i) })) } as unknown as VoxsetFile);
+  const spec: RegionSpec = { seed: 2, width: 48, depth: 48, height: 8, surface: { base: 4, amplitude: 2, scale: 6 }, strata: [{ material: blocks.index('hierba'), depth: 1 }, { material: blocks.index('tierra'), depth: 1 }, { material: blocks.index('piedra') }] };
+  const TV = 4 * B;
+  const liveWin = (extra: { rebakeNear?: 'always' | 'turn' } = {}) => new LiveWindow({ blocks, spec, nx: 5, ny: 5, chunk: 4, center: [0, 0] as Trozo, margin: 1, bake: { incline: 0.5, sky: true, outline: 'both' }, viewport: [64, 40], ...extra });
+  type Pushed = { key: string; priority?: number; run(d: number): boolean };
+
+  it('al andar, la ventana encola lo que rehornea del objetivo hacia fuera y sin prioridad (en la fase de lo demás, como sin near)', () => {
+    const win = liveWin();
+    const budget = new FrameBudget(1e6);
+    let x = TV / 2;
+    const y = TV / 2;
+    for (let k = 0; k < 4000 && (win.busy || budget.pending); k++) { win.update(x, y, budget); budget.run(); }
+    // Lo encolado en cada update: el orden, la prioridad y la distancia de cada recuadro al objetivo en la imagen
+    const calls: Array<Array<{ pri?: number; d: number }>> = [];
+    let call: Array<{ pri?: number; d: number }> = [];
+    const spy = { push: (j: Pushed) => {
+      const m = /(?:^|\/)rect:(\d+),(\d+),(\d+),(\d+)/.exec(j.key);
+      if (m) {
+        const [lx, ly] = win.toLocal(x, y), [vx, vy] = win.view.camera.pointToView(lx, ly);
+        const cx = Math.max(+m[1]!, Math.min(+m[3]!, vx)), cy = Math.max(+m[2]!, Math.min(+m[4]!, vy));
+        call.push({ pri: j.priority, d: Math.hypot(cx - vx, cy - vy) });
+      }
+      budget.push(j as never);
+    } };
+    const up = () => { call = []; win.update(x, y, spy); if (call.length) calls.push(call); };
+    for (let s = 0; s < 24; s++) { x += TV / 8; up(); budget.run(); up(); budget.run(); }
+    const all = calls.flat();
+    expect(all.length).toBeGreaterThan(4);
+    // Sin prioridad: la cola los deja detrás de lo que la lleva (la sección, lo cercano del juego)
+    expect(all.every((g) => g.pri === undefined)).toBe(true);
+    // Del objetivo hacia fuera dentro de cada update: uno más cercano no va detrás de uno más lejano
     let wrong = 0, pairs = 0;
-    for (const a of near) for (const c of near) if (a.d + 16 < c.d) { pairs++; if (a.pri > c.pri) wrong++; }
+    for (const c of calls) for (let i = 0; i < c.length; i++) for (let k = i + 1; k < c.length; k++) if (Math.abs(c[i]!.d - c[k]!.d) > 16) { pairs++; if (c[i]!.d > c[k]!.d) wrong++; }
     expect(pairs).toBeGreaterThan(0);
     expect(wrong).toBe(0);
-    // Con rebakeNear 'turn' (lo de antes), al andar sin near: todos con la misma prioridad
-    expect(new Set(walk('turn').map((g) => g.pri)).size).toBe(1);
   });
 });

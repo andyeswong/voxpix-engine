@@ -664,7 +664,18 @@ export class LiveWindow {
       // (el cielo y las luces llevan LIGHT_PRIORITY más su distancia: van justo detrás del recuadro a su misma distancia)
       const dist = (p: number) => p >= LIGHT_PRIORITY ? p - LIGHT_PRIORITY + 0.5 : p;
       const pri = (j: ViewJob) => pre && !j.key.startsWith('exposure:') ? 1 + Math.min(62, dist(j.priority ?? 0) / 16) : this.preloading && !j.key.startsWith('exposure:') ? 1 : j.priority;
-      for (const j of rebakeChangedJobs(baked, lights, { shape: this.o.rebake ?? { band: 16, rows: 64, merge: true }, ...(near ? { near } : {}) })) {
+      const jobs = rebakeChangedJobs(baked, lights, { shape: this.o.rebake ?? { band: 16, rows: 64, merge: true }, ...(near ? { near } : {}) });
+      // Al andar y al pararse (near sin carga ni giro): sin prioridad, en la fase de lo demás como sin near, pero
+      // encolados del objetivo hacia fuera (la cola deja en su orden de llegada los que no llevan prioridad). Con su
+      // distancia como prioridad iban a la fase cercana: se ponían delante de la sección (prioridad 0), que se quedaba sin
+      // sitio y dejaba cuadros con huecos bajo tierra, y sin un horno en un worker se pintaban en el principal (andar a 6x,
+      // el doble de cuadros de más de 25 ms)
+      if (near && !pre && !this.turnNear) {
+        const order = (j: ViewJob) => j.key.startsWith('exposure:') ? Infinity : dist(j.priority ?? 0);
+        for (const j of [...jobs].sort((a, c) => order(a) - order(c))) budget.push(wrapJob(j, { key: q === 0 ? j.key : `g${q}/${j.key}`, priority: undefined }));
+        continue;
+      }
+      for (const j of jobs) {
         const p = pri(j);
         budget.push(q === 0 && p === j.priority ? j : wrapJob(j, { key: q === 0 ? j.key : `g${q}/${j.key}`, priority: p }));
       }
