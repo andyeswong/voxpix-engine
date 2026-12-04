@@ -59,7 +59,8 @@ juego:
 - `world/state` (el mundo y sus entidades), `world/build` y `world/bake` (construir y hornear un escenario),
   `view/compositor` (el cuadro por GPU o CPU), `runtime/runtime` (el tick y el bucle fijo) y `worldgen` (mapas por
   semilla);
-- un mundo de bloques que se pica en partida: `world/blocks`, `world/edit`, `world/terrain`, `world/paths`,
+- un mundo de bloques que se pica en partida: `world/blocks`, `world/structure` (un modelo grande como piezas de
+  bloque), `world/edit`, `world/terrain`, `world/paths`,
   `world/levelpaths`, `runtime/levels`, `world/save` y `lighting/daycycle`;
 - un mundo que se genera al andar: `world/regiongen` y `world/live` (con `world/horno` para hornear en un worker) y
   `world/veil` (el velo de carga);

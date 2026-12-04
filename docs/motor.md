@@ -343,6 +343,47 @@ const hit2 = pickBlock(grid, view, baked, sx, sy, layer); // con corte al compon
   `hash`. Un mundo sin partes da la huella de siempre. `addPart` sirve para cualquier otro estado que añada un juego
   (`exportState`, `importState`, `hashInto`).
 
+### Estructuras: un modelo grande como piezas de bloque
+
+Una casa, una torre o un puente hechos vóxel a vóxel con el editor entran en un mundo de bloques partidos en piezas de
+N x N x N: cada pieza es un tipo del set y la estructura se pone en la rejilla como bloques (choca, se corta, se guarda
+y se pica como el resto), no como entidad.
+
+```ts
+import { addStructure, placeStructure, structureCells } from '@voxpix/world/structure';
+import casa from './casa.voxpix.json';
+
+const s = addStructure(set, 'casa', casa);                 // las piezas, al set: 'casa@i,j,k'
+placeStructure(grid, s, [bx, by, bz]);                      // en la rejilla, esquina mínima en (bx, by, bz)
+placeStructure(grid, s, [bx, by, bz], 90);                  // girada: las mismas piezas con el giro de la rejilla
+// Para sembrarla al generar (la regla scatter de un mapa, como un árbol): con las variantes de cada giro ya hechas
+const s2 = addStructure(set, 'torre', torre, { yaws: [0, 180] });
+const rule = { on: 'hierba', density: 0.002, spacing: 12, structure: structureCells(s2, 180) };
+```
+
+- `addStructure(set, nombre, modelo, { yaws?, props? })` parte el modelo (un `Model` o un `.voxpix.json`: el cuadro 0
+  de su primer clip) en celdas de N desde la esquina mínima de su caja. Cada celda con algo es una pieza
+  (`nombre@i,j,k`; la variante girada, `nombre@i,j,k@90`); las vacías son aire y no se añaden. Sus rampas tienen que
+  estar en la paleta del set, con su nombre y sus colores (si no, error con la que falta): la paleta del mundo la manda
+  el set, nunca se añaden rampas a escondidas. `solid`, `light` y `emissive` de cada pieza salen de sus rampas, como en
+  cualquier bloque; `props` es lo demás, igual para todas.
+- La estructura (`Structure`) guarda por giro su tamaño en celdas, sus piezas y `door`: la celda de abajo de la cara
+  de delante (la de y mínima del modelo sin girar) que está vacía entre dos piezas, girada con la estructura; null si
+  no hay. Sirve para alinear la puerta con un camino sin mirar el modelo.
+- `placeStructure(grid, s, at, giro?, { clear? })` pone las piezas sin girar, cada una en su celda girada y con ese
+  giro de la rejilla (no crea tipos de más). La huella girada empieza en `at`. Con `clear` (por defecto) vacía las
+  celdas de aire de la caja: una casa puesta en una ladera queda hueca. Devuelve la caja de vóxeles que cambió.
+- `structureCells(s, giro?, { air? })` da la lista `[dx, dy, dz, id]` en celdas para `scatter.structure`. Una región
+  generada no guarda giro por celda, así que cada giro que se quiera sembrar se pide en `addStructure` (`yaws`) y se
+  añade al set como variante ya girada: cada giro son tantos tipos como piezas. Con `air`, las celdas vacías de la caja
+  van con ese id (para vaciar lo que hubiera).
+- Girar las piezas en la rejilla, sembrar la variante girada y girar el modelo entero y trocearlo dan los mismos
+  vóxeles, también con un modelo que no mide un múltiplo de N: se gira en su caja de celdas enteras
+  (`test/structure.test.ts`).
+- Para que sirva en un mundo de bloques, el modelo se piensa en su rejilla: muros en las celdas del borde, el interior
+  en celdas enteras vacías (una celda con algo sólido choca entera) y la celda de la puerta libre, con los marcos en
+  las de al lado.
+
 ## Interfaz para agentes
 
 `src/agent/agent.ts`: un agente (pruebas de juego, reproducir un fallo, un arnés de medida) lee el mundo de bloques
