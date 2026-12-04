@@ -170,6 +170,13 @@ describe('estructuras', () => {
     expect(s2.layouts[0]!.pieces.filter((p) => w2.set.get(p.type).props.emits).length).toBe(0);
     const w3 = litWorld(), s3 = addStructure(w3.set, 'casa', litHouse(), { light: { kind: 'torch', radius: 40 } });
     expect(w3.set.get(s3.layouts[0]!.pieces[0]!.type).props.emits).toMatchObject({ kind: 'torch', radius: 40 });
+    // El color de la luz, elegido: '#rrggbb' con el canal más alto a 1, o [r, g, b] tal cual; el sitio, el mismo
+    const w4 = litWorld(), s4 = addStructure(w4.set, 'casa', litHouse(), { light: { color: '#8060c0' } });
+    const e4 = w4.set.get(s4.layouts[0]!.pieces[0]!.type).props.emits!;
+    expect(e4.color).toEqual([0x80 / 0xc0, 0x60 / 0xc0, 1]);
+    expect(e4.at).toEqual([0.5, 2, 2.5]);
+    const w5 = litWorld(), s5 = addStructure(w5.set, 'casa', litHouse(), { light: { color: [0.5, 0.25, 0.75] } });
+    expect(w5.set.get(s5.layouts[0]!.pieces[0]!.type).props.emits!.color).toEqual([0.5, 0.25, 0.75]);
   });
 
   for (const yaw of [0, 90, 180, 270] as Yaw[]) it(`giro ${yaw}: puesta en la rejilla, su luz queda en el centro de sus vóxeles de luz en el mundo`, () => {

@@ -39,14 +39,18 @@ export interface AddStructureOptions {
   props?: Partial<BlockProps>;        // lo que se diga de todas las piezas (density...); solid, light y emissive salen de sus rampas
   // La luz de las piezas que brillan: cada pieza con vóxeles de rampa emisiva (una ventana encendida, un fuego, una
   // farola) emite una luz de bloque (BlockProps.emits) desde el centro de esos vóxeles y con su color medio, como una
-  // antorcha puesta. kind, radius e intensity la ajustan (por defecto 'lamp' y los suyos); false, ninguna. Un emits en
-  // props manda sobre esto
-  light?: false | { kind?: SourceKind; radius?: number; intensity?: number };
+  // antorcha puesta. kind, radius e intensity la ajustan (por defecto 'lamp' y los suyos); color, el de la luz en vez del
+  // color medio de esos vóxeles ('#rrggbb', con el canal más alto a 1 como el medio, o [r, g, b] tal cual: unas runas
+  // lavanda con brillo azul verdoso tiñen de lo que no son); false, ninguna. Un emits en props manda sobre esto
+  light?: false | PieceLightOptions;
 }
 
+export interface PieceLightOptions { kind?: SourceKind; radius?: number; intensity?: number; color?: string | readonly [number, number, number] }
+
 // La luz que emite una pieza: el centro de sus vóxeles de rampa emisiva (en vóxeles del bloque, con el medio de la celda)
-// y su color medio, con el canal más alto a 1 (el tono; la fuerza la da intensity). null si no tiene ninguno
-export function pieceLight(voxels: ReadonlyArray<readonly [number, number, number, number]>, palette: Palette, o: { kind?: SourceKind; radius?: number; intensity?: number } = {}): NonNullable<BlockProps['emits']> | null {
+// y su color medio, con el canal más alto a 1 (el tono; la fuerza la da intensity), o el de o.color. null si no tiene
+// ninguno
+export function pieceLight(voxels: ReadonlyArray<readonly [number, number, number, number]>, palette: Palette, o: PieceLightOptions = {}): NonNullable<BlockProps['emits']> | null {
   let n = 0, sx = 0, sy = 0, sz = 0, r = 0, g = 0, b = 0;
   for (const [x, y, z, v] of voxels) {
     const { ramp, tone } = decode(v), rp = rampOf(palette, ramp);
@@ -55,7 +59,9 @@ export function pieceLight(voxels: ReadonlyArray<readonly [number, number, numbe
     n++; sx += x + 0.5; sy += y + 0.5; sz += z + 0.5; r += cr; g += cg; b += cb;
   }
   if (!n) return null;
-  const m = Math.max(r, g, b) || 1;
+  if (typeof o.color === 'string') [r, g, b] = rgbOf(o.color);
+  const m = typeof o.color === 'object' ? 1 : Math.max(r, g, b) || 1;
+  if (typeof o.color === 'object') [r, g, b] = o.color;
   return {
     kind: o.kind ?? 'lamp',
     at: [sx / n, sy / n, sz / n],
