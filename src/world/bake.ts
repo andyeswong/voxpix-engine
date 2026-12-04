@@ -1088,7 +1088,17 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     let started = -1, restarts = 0, finished = false, dirty = false, out = false, pubAt = -1, edge = false, counted = false;
     // (acabado, descartado o sustituido: cuenta una vez para su tanda, y deja su clave)
     // (lo pedido fuera que ya no hace falta: que no se pinte)
-    const settle = () => { if (counted) return; counted = true; if (ticket) { ticket.cancel?.(); ticket = null; } movedKeys.delete(key); release(key, superseded); doneOne(); };
+    // (y su ficha de lo pendiente, y su entrada de ocupado si sigue siendo suya: antes solo se quitaban al publicar, y un
+    // recuadro sustituido por otro de su clave o descartado dejaba su plan para siempre en pendingPlans; el velo de carga
+    // contaba lo que cubría como sin hornear, y tras un giro las nubes no se abrían)
+    const settle = () => {
+      if (counted) return;
+      counted = true;
+      if (ticket) { ticket.cancel?.(); ticket = null; }
+      if (busy.get(key) === token) busy.delete(key);
+      pp.delete(token);
+      movedKeys.delete(key); release(key, superseded); doneOne();
+    };
     const superseded = () => { out = true; settle(); };
     claim(key, superseded);
     // ¿Lo que pintó ya no vale? Si cambió algo del núcleo, sí. Si solo cambió el margen (un vecino escrito: al andar, el
@@ -1400,7 +1410,8 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     const skyGone = () => skyOut || stale();
     let skyKey = `sky:${r.x0},${r.y0},${r.x1},${r.y1}`;
     if (movedKeys.has(skyKey)) skyKey += `#${++movedSerial}`;
-    const skySettle = () => { if (skyCounted) return; skyCounted = true; if (skyTicket) { skyTicket.cancel?.(); skyTicket = null; } movedKeys.delete(skyKey); release(skyKey, skySuperseded); doneOne(); };
+    // (y su ficha de lo pendiente: como la de los recuadros, antes solo se quitaba al publicar)
+    const skySettle = () => { if (skyCounted) return; skyCounted = true; if (skyTicket) { skyTicket.cancel?.(); skyTicket = null; } pp.delete(st); movedKeys.delete(skyKey); release(skyKey, skySuperseded); doneOne(); };
     const skySuperseded = () => { skyOut = true; skySettle(); };
     claim(skyKey, skySuperseded);
     // (al correrse la ventana: el recuadro y lo que lee, a su sitio nuevo, y se calcula de nuevo; es barato)

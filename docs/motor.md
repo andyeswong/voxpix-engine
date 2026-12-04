@@ -2021,6 +2021,10 @@ una lectura más en el pase final; en la CPU, un pase por píxel solo si hay alg
   tamaño. En la GPU, `floor(a / b)` en float32 se quedaba una por debajo en algunos múltiplos exactos (1848 / 264): el
   texel 264, fuera de la textura, con alfa 0, dejaba líneas de 1 px sin velo. `floorDiv` lo corrige con enteros. Los píxeles que pinta el velo o destapa el hueco dan el mismo byte en la CPU y la GPU
   (`loadVeilDiffer` 0).
+- Lo pendiente del rehorneado (`Baked.pendingPlans`, lo que el velo cuenta como sin hornear) se vacía también cuando un
+  recuadro o un cielo se sustituye por otro de su clave, se descarta o se mata al correrse la ventana (`settle`), no solo
+  al publicar. Antes esas fichas quedaban huérfanas para siempre, y tras un giro las nubes tapaban casi toda la pantalla
+  aunque debajo estaba todo horneado (`test/planes-huerfanos.test.ts`).
 
 ## Interfaz
 
