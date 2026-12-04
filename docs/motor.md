@@ -796,7 +796,8 @@ alto de las columnas), el cielo de cada píxel, el agua (2D) y la colisión. Lo 
   `sectionLayer`). Con ventana, llega por arriba hasta su fila de arriba: el borde de la ventana se dibuja dentro del
   recuadro de la capa, también donde no hay nada. El pintor por franjas (`SectionPainter`) corta sus bandas de `BAND`
   filas en la misma rejilla que si la capa empezara en `zMax` (se salta las bandas de aire, pero los cortes caen donde
-  siempre), y una franja pintada con otras filas (lo más alto subió) ya no vale.
+  siempre), y una franja pintada con otras filas (lo más alto subió) ya no vale. Con ventana, el pintor sigue desde
+  `zMax`, como antes: unas filas que siguieran a la ventana dejarían viejas todas las franjas cada vez que se mueve.
 - **La imagen horneada**: su alto es `fondo x incline + topZ + 12`, una fila por cada vóxel de alto del mundo, en cada
   giro vivo, aunque sea aire (con 384 de alto y 1664 de fondo, unos 34 MB más por giro que con 96). La ventana viva
   hornea con `topZ = zMax + 1`, y `bake.topZ` lo cambia. `regionTop(spec)` (regiongen) da la capa de bloque más alta que
@@ -805,6 +806,13 @@ alto de las columnas), el cielo de cada píxel, el agua (2D) y la colisión. Lo 
   arriba, también andando (`test/alto-aire.test.ts`). La pega: lo que se construya por encima de ese techo se recorta en
   el borde norte de la ventana (sale por arriba de la imagen) y no tapa la luz de las luces horneadas (sus rayos llegan
   a `topZ + 1`). Con un margen de un par de capas sobre lo generado, para construir encima. La imagen aún no crece sola.
+- **Topes**: la imagen horneada se sube a la GPU en texturas de su tamaño, y WebGL2 solo garantiza 2048 de lado
+  (`MAX_TEXTURE_SIZE`). Si no cabe, el compositor lo avisa una vez y pasa a pintar la CPU (los mismos píxeles, más
+  despacio) en vez de fallar sin decir nada (`bakedFits`, `GpuCompositor.fits`). La foto de una receta
+  (`snapshotWorld`) hornea con `topZ` 40 o lo más alto que hay + 2: antes, con 40 fijo, un mundo más alto se recortaba.
+- Las claves de vóxel (`key`, `core/model.ts`) caben en z de -2048 a 2047: un mundo de hasta 256 capas de 8.
+- Aún no (cuando lleguen las islas): varias superficies por columna (el cielo, las caídas de `fall.ts`, pisar, el agua,
+  la siembra), y generar y hornear por secciones verticales.
 
 ## Caminos por niveles
 

@@ -13,6 +13,9 @@ import { bakeWorld } from '../src/world/bake';
 import { sectionAround, sectionLayer, sectionRows } from '../src/world/section';
 import { WorldState } from '../src/world/state';
 import { WorldView } from '../src/world/view';
+import { buildSampleRecipe } from '../src/samples/recipes';
+import { snapshotWorld } from '../src/world/recipe';
+import { bakedFits } from '../src/view/gpu/compositor';
 
 const B = 8, ids = ['piedra', 'tierra', 'hierba', 'tronco', 'hojas'];
 const pal: Palette = { ramps: ids.map((name, i) => ({ name, colors: [`#${(30 + i * 20).toString(16)}2020`, `#${(40 + i * 20).toString(16)}3030`] })) };
@@ -138,5 +141,20 @@ describe('mundo alto: el aire de encima no se rehornea', () => {
     }
     expect(diff(win.baked, small([win.tx0 + 2, win.ty0 + 2]).baked)).toBe(0);
     expect(same(win.baked, make([win.tx0 + 2, win.ty0 + 2]).baked)).toBe(0);
+  });
+
+  it('la foto de una receta crece con lo más alto que hay (antes, topZ 40 fijo, recortaba un mundo más alto)', () => {
+    const b = buildSampleRecipe({ theme: 'medieval', seed: 7 });
+    const m = b.world.model, H0 = snapshotWorld(b, { whole: true }).height;
+    expect(m.contentTop()).toBeLessThan(38);                       // la de siempre: la misma foto
+    const z1 = Math.min(m.zMax, 47);
+    for (let z = 0; z <= z1; z++) m.set(2, 2, z, material(0, 1));
+    expect(snapshotWorld(b, { whole: true }).height).toBe(H0 + (z1 + 2 - 40));
+  });
+
+  it('una imagen horneada que no cabe en una textura de la GPU se ve antes de subirla (y se pinta en la CPU)', () => {
+    expect(bakedFits({ width: 1666, height: 2048 }, 2048)).toBe(true);
+    expect(bakedFits({ width: 1666, height: 2049 }, 2048)).toBe(false);
+    expect(bakedFits({ width: 4097, height: 100 }, 4096)).toBe(false);
   });
 });

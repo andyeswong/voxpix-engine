@@ -52,6 +52,9 @@ interface EntTarget { fbo: WebGLFramebuffer; color: WebGLTexture; light: WebGLTe
 type Uniforms = Record<string, any>;
 interface Program { prog: WebGLProgram; u: Uniforms }
 
+// ¿Cabe una imagen horneada en texturas de lado max?
+export function bakedFits(b: { width: number; height: number }, max: number): boolean { return b.width <= max && b.height <= max; }
+
 export class GpuCompositor {
   private readonly gl: WebGL2RenderingContext;
   private readonly scene: Program;
@@ -188,6 +191,11 @@ export class GpuCompositor {
   private targets: [Target, Target] | null = null;
   private out: { fbo: WebGLFramebuffer; tex: WebGLTexture } | null = null;
   private size = [0, 0];
+
+  // ¿Cabe la imagen horneada b en una textura de esta GPU? (MAX_TEXTURE_SIZE: WebGL2 garantiza 2048; la imagen mide
+  // fondo x incline + topZ + 12 de alto, una fila por cada vóxel de alto del mundo). Si no, quien compone pasa a la CPU
+  get maxTexture(): number { return this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number; }
+  fits(b: Baked): boolean { return bakedFits(b, this.maxTexture); }
 
   static create(canvas: HTMLCanvasElement | OffscreenCanvas): GpuCompositor | null {
     const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false }) as WebGL2RenderingContext | null;

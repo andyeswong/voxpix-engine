@@ -147,17 +147,10 @@ class GpuPath implements Compositor {
     this.gpu = gpu;
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();                       // sin esto el navegador no lo devuelve nunca
-      console.warn('[voxpix] la GPU perdió el contexto: pinta la CPU mientras tanto');
-      this.gpu = null;
-      // La CPU necesita un lienzo 2D: uno nuevo en el sitio del de WebGL (que se guarda para cuando vuelva)
-      const holder = document.createElement('canvas');
-      holder.className = canvas.className;
-      holder.style.cssText = canvas.style.cssText;
-      holder.id = canvas.id;
-      canvas.replaceWith(holder);
-      this.cpu = new CpuPath(holder);
+      this.toCpu('la GPU perdió el contexto: pinta la CPU mientras tanto');
     });
     canvas.addEventListener('webglcontextrestored', () => {
+      if (this.tooBig) return;                  // pasó a la CPU porque la imagen no cabe: se queda ahí
       const again = GpuCompositor.create(canvas);
       if (!again) { console.warn('[voxpix] el contexto volvió pero la GPU no arranca: sigue la CPU'); return; }
       console.info('[voxpix] la GPU recuperó el contexto: lo sube todo de nuevo (y lo precalentado)');
@@ -171,11 +164,32 @@ class GpuPath implements Compositor {
     });
   }
 
+  // Pasa a pintar la CPU (mientras no vuelva el contexto, o para siempre si la imagen no cabe): necesita un lienzo 2D, uno
+  // nuevo en el sitio del de WebGL (que se guarda para cuando vuelva)
+  private tooBig = false;
+  private toCpu(why: string): void {
+    console.warn(`[voxpix] ${why}`);
+    this.gpu = null;
+    if (this.cpu) return;
+    const canvas = this.glCanvas, holder = document.createElement('canvas');
+    holder.className = canvas.className;
+    holder.style.cssText = canvas.style.cssText;
+    holder.id = canvas.id;
+    canvas.replaceWith(holder);
+    this.cpu = new CpuPath(holder);
+  }
+  // Si la imagen horneada no cabe en una textura de la GPU, a la CPU (los mismos píxeles, más despacio)
+  private checkFits(b: Baked): void {
+    if (!this.gpu || this.gpu.fits(b)) return;
+    this.tooBig = true;
+    this.toCpu(`la imagen horneada (${b.width} x ${b.height}) no cabe en una textura de esta GPU (${this.gpu.maxTexture}): pinta la CPU. Con un mundo alto, bake.topZ más bajo (docs/motor.md, Un mundo alto)`);
+  }
+
   get kind(): 'gpu' | 'cpu' { return this.gpu ? 'gpu' : 'cpu'; }
   get canvas(): HTMLCanvasElement { return this.cpu?.canvas ?? this.glCanvas; }
 
-  upload(b: Baked): void { this.gpu?.upload(b); }
-  prepare(b: Baked): { run(deadline: number): boolean } | null { return this.gpu ? this.gpu.prepareJob(b) : null; }
+  upload(b: Baked): void { this.checkFits(b); this.gpu?.upload(b); }
+  prepare(b: Baked): { run(deadline: number): boolean } | null { this.checkFits(b); return this.gpu ? this.gpu.prepareJob(b) : null; }
   release(b: Baked): void { this.warm.forget(b); this.gpu?.release(b); }
   atlasStats(): AtlasStats | null { return this.gpu?.atlasStats() ?? null; }
   uploadStats(): UploadStats | null { return this.gpu ? { ...this.gpu.lastUploads } : null; }
@@ -190,6 +204,7 @@ class GpuPath implements Compositor {
 
   frame(s: RenderState, b: Baked, o: Frame2DOptions): void {
     this.warm.saw(b, o);
+    this.checkFits(b);
     if (this.gpu) {
       const t0 = performance.now();
       this.gpu.frame(s, b, o);

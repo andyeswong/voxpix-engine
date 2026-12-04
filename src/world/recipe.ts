@@ -212,7 +212,9 @@ export function snapshotWorld(b: Pick<BuiltRecipe, 'layout' | 'world' | 'state' 
 } = {}): { width: number; height: number; rgba: Uint8ClampedArray } {
   const { world, state, layout } = b;
   for (let t = 0; t < (o.ticks ?? 0); t++) state.step();
-  const baked = bakeWorld(world, { topZ: 40, incline: o.incline ?? 0.5, outline: o.outline ?? 'both' });
+  // (topZ: 40, o más si lo que hay sube más: antes, con 40 fijo, un mundo más alto se recortaba por arriba y no daba
+  // sombra a las luces fijas; con todo por debajo de 38, la misma foto de siempre)
+  const baked = bakeWorld(world, { topZ: Math.max(40, world.model.contentTop() + 2), incline: o.incline ?? 0.5, outline: o.outline ?? 'both' });
   let W = o.width ?? 384, H = o.height ?? 216, vx = 0, vy = 0;
   if (o.whole) { W = baked.width; H = baked.height; }
   else {
