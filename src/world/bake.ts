@@ -1716,6 +1716,20 @@ export const LIGHT_PRIORITY = 10000;
 // se ve encendida en pocos cuadros. No se adelantan a sus recuadros: esperan a que se publiquen sin gastar nada. Las que
 // solo toca de rebote un corte de vista (escrituras de vista: StaticVoxels.viewWrites) van detrás, como el cielo: un
 // corte bajo unas antorchas no tiene que quitarle el cercano a sus recuadros. nearLights: false, todas detrás
+// near (en la imagen sin proyectar: x, y de la vista) en píxeles de la imagen, sobre su suelo
+export function nearPoint(b: Baked, n: { x: number; y: number }): [number, number] {
+  const s = b.source, h = s.height[Math.max(0, Math.min(s.depth - 1, Math.floor(n.y))) * s.width + Math.max(0, Math.min(s.width - 1, Math.floor(n.x)))]!;
+  const [px, py] = b.cam.project(n.x, n.y, h);
+  return [px, py];
+}
+// La prioridad con near de un recuadro (su distancia en píxeles al punto (px, py) de la imagen) o de un cielo
+// (LIGHT_PRIORITY más la suya: detrás de los recuadros y sin contar como cercano), por su clave; undefined si no es ninguno
+export function rectPriority(key: string, px: number, py: number): number | undefined {
+  const m = key.match(/^rect:(-?\d+),(-?\d+),(-?\d+),(-?\d+)(?:#\d+)?$/), sk = key.match(/^sky:(-?\d+),(-?\d+),(-?\d+),(-?\d+)(?:#\d+)?$/);
+  if (sk) return LIGHT_PRIORITY + Math.hypot(Math.max(0, +sk[1]! - px, px - +sk[3]!), Math.max(0, +sk[2]! - py, py - +sk[4]!));
+  if (m) return Math.hypot(Math.max(0, +m[1]! - px, px - +m[3]!), Math.max(0, +m[2]! - py, py - +m[4]!));
+  return undefined;
+}
 export function rebakeChangedJobs(b: Baked, lights: readonly WorldLight[], opts: { near?: { x: number; y: number }; nearLights?: boolean; shape?: RebakeShape } = {}): ViewJob[] {
   const since = b.version;
   const { chunks, boxes } = changedBoxes(b);
@@ -1727,16 +1741,13 @@ export function rebakeChangedJobs(b: Baked, lights: readonly WorldLight[], opts:
   const extra: ViewJob[] = [];
   if (b.exposurePending) { b.exposurePending = false; extra.push(exposureJob(b, n)); }
   if (!n) return [...jobs, ...extra];
-  const s = b.source, h = s.height[Math.max(0, Math.min(s.depth - 1, Math.floor(n.y))) * s.width + Math.max(0, Math.min(s.width - 1, Math.floor(n.x)))]!;
-  const [px, py] = b.cam.project(n.x, n.y, h);
+  const s = b.source;
+  const [px, py] = nearPoint(b, n);
   const byId = new Map<string, WorldLight>(lights.map((l) => [`light:${l.id}`, l]));
   return jobs.map((j) => {
-    let p = 0;
-    const m = j.key.match(/^rect:(-?\d+),(-?\d+),(-?\d+),(-?\d+)(?:#\d+)?$/), sk = j.key.match(/^sky:(-?\d+),(-?\d+),(-?\d+),(-?\d+)(?:#\d+)?$/);
-    // El cielo, como las luces: detrás de los recuadros y sin contar como cercano
-    if (sk) p = LIGHT_PRIORITY + Math.hypot(Math.max(0, +sk[1]! - px, px - +sk[3]!), Math.max(0, +sk[2]! - py, py - +sk[4]!));
-    else if (m) p = Math.hypot(Math.max(0, +m[1]! - px, px - +m[3]!), Math.max(0, +m[2]! - py, py - +m[4]!));
-    else {
+    let p = rectPriority(j.key, px, py) ?? 0;
+    const m = j.key.startsWith('rect:') || j.key.startsWith('sky:');
+    if (!m) {
       const l = byId.get(j.key.split('#')[0]!);
       if (l) {
         const [lx, ly] = b.cam.project(l.x, l.y, l.z);
