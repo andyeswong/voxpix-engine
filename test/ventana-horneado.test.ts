@@ -245,7 +245,8 @@ describe('ventana viva: correr lo horneado', () => {
       const job = shiftBakedJob(b, K, 0);
       while (!job.run(Infinity));
       for (let j = 0; j < N; j++) stamp(b.source, tx0 + NX, j, NX - 1, j);
-      return rebakeChangedJobs(b, [], { shape: SHAPE });
+      // (sin rejilla, tile 0: el recuadro de lo que entra entero, de x 126 a 161; con la rejilla se corta en x 128)
+      return rebakeChangedJobs(b, [], { shape: { ...SHAPE, tile: 0 } });
     };
     const isEntering = (j: { key: string }) => /^rect:126,/.test(j.key);
     // Cuántos pasos necesita, sin nada en medio

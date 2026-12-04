@@ -230,7 +230,9 @@ describe('BakeWorker: el horno en un worker', () => {
 
   it('atasco: con el worker atrasado durante tres corrimientos, lo que está fuera se traslada (recuadros y cielos) y llega; nada se salta, lo descartado se cancela, y la imagen igual aunque se pique mientras', () => {
     // (antes, en cada corrimiento se tiraba todo lo de fuera y se volvía a pedir: con el worker atrasado, no alcanzaba nunca)
-    const ch = channel(), win = make([0, 0]), bw = new BakeWorker(ch.port), budget = new FrameBudget(1e6);
+    // (rebakeNear 'turn': con near al andar, los cielos van detrás de sus recuadros por distancia y en este paseo no queda
+    // ninguno fuera al correrse; aquí se prueba que los que quedan se trasladan)
+    const ch = channel(), win = make([0, 0], undefined, { rebakeNear: 'turn' }), bw = new BakeWorker(ch.port), budget = new FrameBudget(1e6);
     bw.attach(win);
     drain(win, ch, budget, TV / 2);
     const s0 = ch.kinds.shift ?? 0;

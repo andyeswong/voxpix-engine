@@ -999,15 +999,15 @@ const LIGHT_CHECK = 4;    // píxeles entre dos miradas al reloj dentro de un pa
 //   en vez de un recuadro por columna de 16 con su margen de 3 por lado)
 // - rows: filas por paso (en pasos de band columnas x rows filas). Sin rows, la franja entera: en un recuadro alto (una
 //   columna de la ventana viva, cientos de filas) un paso de 4 columnas costaba 13 ms sin freno
-// tile: los trozos cambiados se agrupan antes por baldosas de tile x tile trozos de vóxeles (un
-// trozo de la ventana viva: T / 16), y cada baldosa da sus recuadros: trabajo acotado (y poco que tirar al cancelar)
-// tile: los trozos se agrupan por teselas de tile x tile trozos (de vóxeles) antes de formar recuadros: ninguno pasa de una
-// tesela. Por defecto REBAKE_TILE; 0, sin teselas (un recuadro puede ser toda la ventana)
+// tile: el recuadro de cada grupo se corta por una rejilla de la IMAGEN de celdas de tile x tile trozos de ancho (tile *
+// CHUNK píxeles de lado): ninguno pasa de una celda, y no se pisan. Cada celda lleva los trozos del grupo que se ven en
+// ella (su plan). Por defecto REBAKE_TILE; 0, sin rejilla (un recuadro puede ser toda la ventana)
 export interface RebakeShape { band?: number; merge?: boolean; rows?: number; tile?: number }
 export const REBAKE_TILE = 4;
 
 // clip: solo los píxeles de ese recuadro de la imagen (LiveWindow.turnTo: lo que se ve). Lo de su borde (1 píxel) puede
 // quedar sin contorno bien hecho: quien recorta rehornea después los trozos que se salen de él
+const SKY_TOKENS = new WeakMap<Baked, Map<string, object>>();
 export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly WorldLight[], boxes?: ReadonlyMap<number, Box3>, shape: RebakeShape = {}, clip?: ScreenRect): ViewJob[] {
   const BAND = shape.band ?? RECT_BAND;
   const fixed = new Map<LightId, WorldLight>();
@@ -1044,6 +1044,9 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
   (b.rebakeBatches ??= new Set()).add(batch);
   const stale = () => (b.rebakeEpoch ?? 0) !== batch.epoch;
   const movedKeys = (b.movedKeys ??= new Set()), liveKeys = (b.liveKeys ??= new Map<string, () => void>());
+  // (la ficha de cada cielo vigente por su clave: el sustituido pasa sus planes al que lo sustituye)
+  let skyTokens = SKY_TOKENS.get(b);
+  if (!skyTokens) SKY_TOKENS.set(b, (skyTokens = new Map()));
   // (vigente de su clave: el de antes, sustituido; al acabar, deja de serlo)
   const claim = (k: string, superseded: () => void) => { liveKeys.get(k)?.(); liveKeys.set(k, superseded); };
   const release = (k: string, superseded: () => void) => { if (liveKeys.get(k) === superseded) liveKeys.delete(k); };
@@ -1056,19 +1059,84 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     if (!a) return false;
     return myRects.some((e) => busy.has(e.key) && e.rect.x1 >= a.x0 && e.rect.x0 <= a.x1 && e.rect.y1 >= a.y0 && e.rect.y0 <= a.y1);
   };
-  // Por teselas de tile x tile trozos (por defecto REBAKE_TILE; 0, sin teselas): ningún recuadro pasa de una tesela. Sin
-  // ellas, tras un giro todo lo cambiado salía como UN recuadro de la ventana entera que la cola pintaba en ~13 s, y el
-  // velo de carga tapaba toda su zona hasta acabar; partido, cada tesela se publica sola y, con near, del centro hacia fuera
-  const tile = shape.tile ?? REBAKE_TILE;
-  const tiles = new Map<string, number[]>();
-  if (tile) for (const c of chunks) { const k = `${Math.floor((c % b.source.cols) / tile)},${Math.floor(Math.floor(c / b.source.cols) / tile)}`; const l = tiles.get(k); if (l) l.push(c); else tiles.set(k, [c]); }
-  const groupsAll = tile ? [...tiles.values()].flatMap((cs) => chunkGroups(b, cs, shape.merge)) : chunkGroups(b, chunks, shape.merge);
-  for (const g0 of groupsAll) {
-    let g = g0;
+  // Por celdas de la imagen (por defecto REBAKE_TILE trozos de ancho; 0, sin rejilla): ningún recuadro pasa de una celda.
+  // Sin ellas, tras un giro todo lo cambiado salía como UN recuadro de la ventana entera que la cola pintaba en ~13 s, y el
+  // velo de carga tapaba toda su zona hasta acabar; partido, cada celda se publica sola y, con near, del centro hacia fuera.
+  // (en la imagen y no por trozos: el recuadro de un grupo de trozos llega hasta lo alto que proyectan, y los de teselas de
+  // trozos vecinas se pisaban; cada recuadro pinta todo lo que cae en él, así que lo pisado se pintaba dos o más veces: de
+  // 2,5 a 3,8 veces la ventana con teselas de 4)
+  const tile = shape.tile ?? REBAKE_TILE, cell = tile * CHUNK;
+  const parts: Array<{ g: number[]; rect: ScreenRect; plan: Plan; sky?: ScreenRect }> = [];
+  const clipTo = (r: ScreenRect) => clip ? { x0: Math.max(r.x0, clip.x0), y0: Math.max(r.y0, clip.y0), x1: Math.min(r.x1, clip.x1), y1: Math.min(r.y1, clip.y1) } : r;
+  // (los trozos de los grupos grandes, con el recuadro de cada uno: van todos a la misma rejilla, así cada celda sale una
+  // vez aunque los recuadros de dos grupos se pisen; dos recuadros iguales tendrían la misma clave y uno sustituiría al otro)
+  const big: Array<{ c: number; r: ScreenRect }> = [];
+  for (const g of chunkGroups(b, chunks, shape.merge)) {
     const { rect: whole, plan } = chunkRect(b, g, boxes);
-    const rect = clip ? { x0: Math.max(whole.x0, clip.x0), y0: Math.max(whole.y0, clip.y0), x1: Math.min(whole.x1, clip.x1), y1: Math.min(whole.y1, clip.y1) } : whole;
-    if (rect.x0 > rect.x1 || rect.y0 > rect.y1) continue;
-    plans.push(plan); rects.push(rect);
+    const r = clipTo(whole);
+    if (r.x0 > r.x1 || r.y0 > r.y1) continue;
+    // (uno que cabe en una celda queda entero aunque cruce una línea de la rejilla: un cambio pequeño, un recuadro)
+    const wide = r.x1 - r.x0 >= cell, tall = r.y1 - r.y0 >= cell;
+    if (!tile || (!wide && !tall)) { parts.push({ g, rect: r, plan }); continue; }
+    if (wide && tall) { for (const c of g) big.push({ c, r: chunkRect(b, [c], boxes).rect }); continue; }
+    // (más grande que una celda solo en un eje, como una columna de la ventana que entra al andar: se corta solo en ese
+    // eje, con su ancho o su alto; por la rejilla común salían tiras de 1-2 píxeles en las líneas del otro eje)
+    const own = g.map((c) => ({ c, r: chunkRect(b, [c], boxes).rect }));
+    const a0 = tall ? r.y0 : r.x0, a1 = tall ? r.y1 : r.x1;
+    const i0 = Math.floor(a0 / cell), i1 = Math.floor(a1 / cell);
+    for (let i = i0; i <= i1; i++) {
+      const lo = Math.max(a0, i * cell), hi = Math.min(a1, (i + 1) * cell - 1);
+      const cs = own.filter((o) => (tall ? o.r.y1 >= lo && o.r.y0 <= hi : o.r.x1 >= lo && o.r.x0 <= hi));
+      if (!cs.length) continue;
+      // (su cielo: en el eje cortado, el margen solo en las puntas; en el otro, a los dos lados, como el grupo entero)
+      const E = SKY_REACH + 4 + BASIN_DEPTH, e0 = i === i0 ? E : 0, e1 = i === i1 ? E : 0;
+      const sub = tall ? { x0: r.x0, y0: lo, x1: r.x1, y1: hi } : { x0: lo, y0: r.y0, x1: hi, y1: r.y1 };
+      const sky = tall ? { x0: sub.x0 - E, y0: sub.y0 - e0, x1: sub.x1 + E, y1: sub.y1 + e1 } : { x0: sub.x0 - e0, y0: sub.y0 - E, x1: sub.x1 + e1, y1: sub.y1 + E };
+      parts.push({ g: cs.map((o) => o.c), rect: sub, plan: chunkRect(b, cs.map((o) => o.c), boxes).plan, sky });
+    }
+  }
+  if (big.length) {
+    const cells = new Map<number, number[]>(), cw = Math.ceil(b.width / cell) + 1;
+    for (const o of big) {
+      const r = clipTo(o.r);
+      if (r.x0 > r.x1 || r.y0 > r.y1) continue;
+      for (let cy = Math.floor(r.y0 / cell); cy <= Math.floor(r.y1 / cell); cy++) for (let cx = Math.floor(r.x0 / cell); cx <= Math.floor(r.x1 / cell); cx++) {
+        const k = cy * cw + cx, l = cells.get(k);
+        if (l) l.push(o.c); else cells.set(k, [o.c]);
+      }
+    }
+    const own = new Map(big.map((o) => [o.c, o.r]));
+    const subs = new Map<number, { cs: number[]; sub: ScreenRect }>();
+    for (const [k, cs] of cells) {
+      const cx = k % cw, cy = Math.floor(k / cw);
+      // (la celda, hasta donde llegan sus trozos)
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const c of cs) { const r = own.get(c)!; x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0); x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1); }
+      const sub = clipTo({ x0: Math.max(x0, cx * cell), y0: Math.max(y0, cy * cell), x1: Math.min(x1, (cx + 1) * cell - 1), y1: Math.min(y1, (cy + 1) * cell - 1) });
+      if (sub.x0 <= sub.x1 && sub.y0 <= sub.y1) subs.set(k, { cs, sub });
+    }
+    // (su cielo: la celda, y hasta el alcance del cielo por los lados que no siguen en la celda vecina: el borde de lo
+    // cambiado; por dentro, cada píxel lo calcula el cielo de su celda. El de su plan entero se pisaba con el de las vecinas)
+    const E = SKY_REACH + 4 + BASIN_DEPTH;
+    for (const [k, { cs, sub }] of subs) {
+      // (¿la vecina sigue por ese lado, pegada a la línea y a todo lo largo del lado?)
+      const meets = (n: number, side: 'x0' | 'x1' | 'y0' | 'y1', at: number) => {
+        const o = subs.get(n)?.sub;
+        if (!o || o[side] !== at) return false;
+        return side[0] === 'x' ? o.y0 <= sub.y0 && o.y1 >= sub.y1 : o.x0 <= sub.x0 && o.x1 >= sub.x1;
+      };
+      const cx = k % cw, cy = Math.floor(k / cw), L = cx * cell, R = (cx + 1) * cell - 1, T = cy * cell, Bt = (cy + 1) * cell - 1;
+      parts.push({ g: cs, rect: sub, plan: chunkRect(b, cs, boxes).plan, sky: {
+        x0: sub.x0 - (sub.x0 === L && meets(k - 1, 'x1', L - 1) ? 0 : E), x1: sub.x1 + (sub.x1 === R && meets(k + 1, 'x0', R + 1) ? 0 : E),
+        y0: sub.y0 - (sub.y0 === T && meets(k - cw, 'y1', T - 1) ? 0 : E), y1: sub.y1 + (sub.y1 === Bt && meets(k + cw, 'y0', Bt + 1) ? 0 : E),
+      } });
+    }
+  }
+  const skyClips: Array<ScreenRect | undefined> = [];
+  for (const part of parts) {
+    let g = part.g;
+    const { rect, plan } = part;
+    plans.push(plan); rects.push(rect); skyClips.push(part.sky);
     let key = `rect:${rect.x0},${rect.y0},${rect.x1},${rect.y1}`;
     if (movedKeys.has(key)) key += `#${++movedSerial}`;
     const token = {};
@@ -1098,7 +1166,15 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     // (acabado, descartado o sustituido: cuenta una vez para su tanda, y deja su clave)
     // (lo pedido fuera que ya no hace falta: que no se pinte)
     const settle = () => { if (counted) return; counted = true; if (ticket) { ticket.cancel?.(); ticket = null; } movedKeys.delete(key); release(key, superseded); doneOne(); };
-    const superseded = () => { out = true; settle(); };
+    // (sustituido por otro de su clave, que pinta los mismos píxeles: sus planes pasan a ese, sin repetir, y su ficha se va.
+    // Con la rejilla de la imagen, cada trozo escrito vuelve a pedir las celdas que toca con la misma clave pero con otros
+    // trozos: la ficha del sustituido quedaba huérfana y el velo de carga tapaba sus trozos para siempre)
+    const superseded = () => {
+      const now = busy.get(key), mine = pp.get(token), theirs: Plan[] | undefined = now && now !== token ? pp.get(now) : undefined;
+      if (mine && theirs) for (const p of mine) if (!theirs.some((q) => q.X0 === p.X0 && q.Y0 === p.Y0 && q.X1 === p.X1 && q.Y1 === p.Y1 && q.Z0 === p.Z0 && q.Z1 === p.Z1)) theirs.push(p);
+      if (theirs) pp.delete(token);
+      out = true; settle();
+    };
     claim(key, superseded);
     // ¿Lo que pintó ya no vale? Si cambió algo del núcleo, sí. Si solo cambió el margen (un vecino escrito: al andar, el
     // trozo que entra al lado), solo si desde que empezó se publicó otro recuadro encima (si no, el rehorneado de ese vecino,
@@ -1385,8 +1461,9 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
   }
   // 3) el cielo de lo que alcanza el cambio (después de los recuadros: lee qué cara se ve en cada píxel). Se calcula
   // aparte y se publica de una vez (lo publicado es lo viejo hasta acabar)
-  if (b.sky) for (const p of plans) {
-    const sr = skyRect(b, p), r = clip ? { x0: Math.max(sr.x0, clip.x0), y0: Math.max(sr.y0, clip.y0), x1: Math.min(sr.x1, clip.x1), y1: Math.min(sr.y1, clip.y1) } : sr;
+  if (b.sky) for (const [pi, p] of plans.entries()) {
+    const s0 = skyRect(b, p), k = skyClips[pi], sr = k ? { x0: Math.max(s0.x0, k.x0), y0: Math.max(s0.y0, k.y0), x1: Math.min(s0.x1, k.x1), y1: Math.min(s0.y1, k.y1) } : s0;
+    const r = clip ? { x0: Math.max(sr.x0, clip.x0), y0: Math.max(sr.y0, clip.y0), x1: Math.min(sr.x1, clip.x1), y1: Math.min(sr.y1, clip.y1) } : sr;
     if (r.x0 > r.x1 || r.y0 > r.y1) continue;
     const w = r.x1 - r.x0 + 1, out = new Uint8Array(w * (r.y1 - r.y0 + 1)), st = {};
     pp.set(st, [p]);
@@ -1417,8 +1494,15 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     const skyGone = () => skyOut || stale();
     let skyKey = `sky:${r.x0},${r.y0},${r.x1},${r.y1}`;
     if (movedKeys.has(skyKey)) skyKey += `#${++movedSerial}`;
-    const skySettle = () => { if (skyCounted) return; skyCounted = true; if (skyTicket) { skyTicket.cancel?.(); skyTicket = null; } movedKeys.delete(skyKey); release(skyKey, skySuperseded); doneOne(); };
-    const skySuperseded = () => { skyOut = true; skySettle(); };
+    const skySettle = () => { if (skyCounted) return; skyCounted = true; if (skyTokens!.get(skyKey) === st) skyTokens!.delete(skyKey); if (skyTicket) { skyTicket.cancel?.(); skyTicket = null; } movedKeys.delete(skyKey); release(skyKey, skySuperseded); doneOne(); };
+    // (sustituido por otro de su clave: sus planes pasan a ese, como los recuadros)
+    const skySuperseded = () => {
+      const now = skyTokens.get(skyKey), mine = pp.get(st), theirs: Plan[] | undefined = now && now !== st ? pp.get(now) : undefined;
+      if (mine && theirs) for (const q of mine) if (!theirs.some((o) => o.X0 === q.X0 && o.Y0 === q.Y0 && o.X1 === q.X1 && o.Y1 === q.Y1 && o.Z0 === q.Z0 && o.Z1 === q.Z1)) theirs.push(q);
+      if (theirs) pp.delete(st);
+      skyOut = true; skySettle();
+    };
+    skyTokens.set(skyKey, st);
     claim(skyKey, skySuperseded);
     // (al correrse la ventana: el recuadro y lo que lee, a su sitio nuevo, y se calcula de nuevo; es barato)
     batch.left++;

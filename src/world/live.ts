@@ -86,6 +86,11 @@ export interface LiveWindowOptions {
   // Cómo se rehornea lo que entra (rebakeJobs): por defecto pasos de 16 columnas x 64 filas y un recuadro por tramo de
   // trozos (bench-viva, sin freno: de ~1020 a ~660 ms por trozo cruzado, y la llamada más larga de 8 a 5 ms)
   rebake?: RebakeShape;
+  // Cuándo rehornea con near (el objetivo) lo cambiado del giro que se ve: 'always' (por defecto), siempre (al andar, al
+  // pararse y tras un giro, del objetivo hacia fuera, lo de la pantalla en la fase cercana de la cola); 'turn', solo tras
+  // un giro (y en la carga del principio). Con un horno en un worker (BakeWorker) lo cercano sigue yendo al worker: near
+  // solo ordena la cola, no decide dónde se pinta
+  rebakeNear?: 'always' | 'turn';
   // Lo que se ve de la imagen (píxeles, ancho y alto, centrado en el objetivo como la cámara del juego): lo que turnTo
   // hornea antes del cambio. Sin él, la imagen entera
   viewport?: readonly [number, number];
@@ -652,10 +657,10 @@ export class LiveWindow {
       // (en la carga del principio y tras un salto, el rehorneado va cercano, detrás de los trozos y por distancia al
       // objetivo en pantalla, lo de cerca primero; lo expuesto, detrás de todo)
       const pre = this.preloading && q === this.quarter;
-      // (tras un giro, hasta que su rehorneado acaba, también con near: lo de la pantalla primero y del objetivo hacia
-      // fuera, en la fase cercana de la cola, y el velo se abre desde él. Antes, lo demás del giro iba en orden de columnas
-      // a la fase de lo demás. Fuera de eso no: lo cercano se pinta en el principal y no en el horno del worker)
-      const near = pre || (this.turnNear && q === this.quarter) ? (() => { const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = view.camera.pointToView(lx, ly); return { x: vx, y: vy }; })() : undefined;
+      // (el giro que se ve, con near (rebakeNear: siempre, o solo tras un giro hasta que acaba su rehorneado): lo de la
+      // pantalla primero y del objetivo hacia fuera, en la fase cercana de la cola, y el velo se abre desde él. Antes, solo
+      // en la carga del principio: lo demás de un giro iba en orden de columnas a la fase de lo demás)
+      const near = pre || (q === this.quarter && (this.turnNear || (this.o.rebakeNear ?? 'always') === 'always')) ? (() => { const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = view.camera.pointToView(lx, ly); return { x: vx, y: vy }; })() : undefined;
       // (el cielo y las luces llevan LIGHT_PRIORITY más su distancia: van justo detrás del recuadro a su misma distancia)
       const dist = (p: number) => p >= LIGHT_PRIORITY ? p - LIGHT_PRIORITY + 0.5 : p;
       const pri = (j: ViewJob) => pre && !j.key.startsWith('exposure:') ? 1 + Math.min(62, dist(j.priority ?? 0) / 16) : this.preloading && !j.key.startsWith('exposure:') ? 1 : j.priority;
