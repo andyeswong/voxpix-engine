@@ -157,4 +157,14 @@ describe('mundo alto: el aire de encima no se rehornea', () => {
     expect(bakedFits({ width: 1666, height: 2049 }, 2048)).toBe(false);
     expect(bakedFits({ width: 4097, height: 100 }, 4096)).toBe(false);
   });
+
+  it('memoryStats: el aire y la roca maciza no ocupan datos; lo mezclado, 1 byte por vóxel', () => {
+    const s = new StaticVoxels(pal, 32, 32, 0, 191);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) for (let z = 0; z < 32; z++) s.set(x, y, z, material(0, 1));   // roca maciza
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) s.set(x, y, 32, material((x + y) % 2, 1));                        // una capa de dos valores
+    const m = s.memoryStats();
+    expect(m.slabs).toBe(4 * 12);
+    expect([m.uniform, m.u8, m.u16, m.empty]).toEqual([4 * 2, 4, 0, 4 * 12 - 4 * 3]);
+    expect(m.bytes).toBe(4 * (4096 + 512));
+  });
 });

@@ -339,6 +339,22 @@ export class StaticVoxels implements VoxelSource {
   private topSeen: number;
   contentTop(): number { return Math.max(this.zMin, this.topSeen - 1); }
 
+  // (para medir) Lo que ocupa el almacén: losas vacías (aire), uniformes (un solo valor: roca maciza), con 1 byte por
+  // vóxel y paleta, y con 2; las máscaras de lo expuesto hechas; y los bytes de todo eso (sin las entradas fijas por
+  // losa, que se cuentan aparte: perSlab). Para ver qué crece con el alto de un mundo
+  memoryStats(): { slabs: number; empty: number; uniform: number; u8: number; u16: number; masks: number; bytes: number; perSlab: number } {
+    let empty = 0, uniform = 0, u8 = 0, u16 = 0, masks = 0, bytes = 0;
+    for (let si = 0; si < this.data.length; si++) {
+      const d = this.data[si];
+      if (d) { if (d instanceof Uint8Array) u8++; else u16++; bytes += d.byteLength + (this.pal[si]?.byteLength ?? 0); }
+      else if (this.uni[si]) uniform++; else empty++;
+      for (const m of [this.expo[si], this.expoOk[si], this.expoF[si], this.expoFOk[si]]) if (m) { masks++; bytes += m.byteLength; }
+    }
+    // (las entradas fijas: data, pal, expo x 4 y las de atrás del corrimiento, referencias; palN, uni, count, expoAt x 2)
+    const perSlab = 12 * 8 + 3 * 2 + 2 * 8;
+    return { slabs: this.data.length, empty, uniform, u8, u16, masks, bytes, perSlab };
+  }
+
   // Cuántos trozos se ha corrido el contenido en total (shift y shiftJob): quien guarde algo por trozo lo corre igual
   shiftedChunks: [number, number] = [0, 0];
   // Lo que entra y el borde nuevo, tras correr (shift o shiftJob)
