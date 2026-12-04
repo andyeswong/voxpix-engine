@@ -86,6 +86,12 @@ export interface LiveWindowOptions {
   // Cómo se rehornea lo que entra (rebakeJobs): por defecto pasos de 16 columnas x 64 filas y un recuadro por tramo de
   // trozos (bench-viva, sin freno: de ~1020 a ~660 ms por trozo cruzado, y la llamada más larga de 8 a 5 ms)
   rebake?: RebakeShape;
+  // Con el objetivo quieto (STILL_UPDATES), cómo va lo que la ventana rehornea: 'order' (por defecto), del objetivo hacia
+  // fuera pero en la fase de lo demás de la cola (su prioridad, near.below de la cola más la distancia: delante de lo que
+  // no lleva prioridad, detrás de lo cercano como la sección); 'near', además en la fase cercana (más deprisa, pero le
+  // quita sitio a la sección: con una sección encendida, huecos); false, como andando. LiveWindow.stillRebake lo cambia
+  // en marcha (un juego: 'near' sin sección, 'order' con ella)
+  stillRebake?: 'order' | 'near' | false;
   // Lo que se ve de la imagen (píxeles, ancho y alto, centrado en el objetivo como la cámara del juego): lo que turnTo
   // hornea antes del cambio. Sin él, la imagen entera
   viewport?: readonly [number, number];
@@ -132,6 +138,9 @@ export interface PreparedTrozo {
   local?: boolean;                     // no se pudo preparar (una losa con más de 256 valores): se estampa aquí
 }
 
+// Desde qué prioridad va un trabajo a la fase de lo demás de la cola (FrameBudget.near.below; 64 si la cola no lo dice)
+const restBase = (budget: unknown): number => (budget as { near?: { below: number } | null }).near?.below ?? 64;
+
 // Cuántos updates seguidos con el objetivo en el mismo sitio cuentan como quieto (LiveWindow, rehorneado con near)
 export const STILL_UPDATES = 12;
 
@@ -171,6 +180,7 @@ export class LiveWindow {
   // near, en la fase cercana, como tras un giro. (no uno solo: un juego mueve al personaje en su tick, más despacio que los
   // cuadros, y andando hay updates seguidos en el mismo sitio)
   private still = false;
+  stillRebake: 'order' | 'near' | false;
   private stillFor = 0;
   // Lo que la ventana encoló sin near (andando) y aún no acabó, del giro que se ve: al pararse vuelve a la cola con su
   // prioridad de near
@@ -179,6 +189,7 @@ export class LiveWindow {
 
   constructor(opts: LiveWindowOptions) {
     this.o = { band: 32, ...opts };
+    this.stillRebake = opts.stillRebake ?? 'order';
     const mg = opts.margin ?? 2;
     this.m = typeof mg === 'number' ? { x: mg, n: mg, s: mg } : mg;
     if (opts.nx < 2 * this.m.x + 1 || opts.ny < this.m.n + this.m.s + 1) throw new Error(`LiveWindow: la ventana (${opts.nx} x ${opts.ny}) no cabe los márgenes (${JSON.stringify(this.m)}): hace falta ${2 * this.m.x + 1} x ${this.m.n + this.m.s + 1}`);
@@ -658,14 +669,14 @@ export class LiveWindow {
     // lo que haya cambiado el juego (en el de ahora lo rehornea él, con near)
     // Parado: lo encolado andando que no acabó vuelve a la cola con su prioridad de near (mismo trabajo, misma clave: la
     // cola lo cambia de sitio), del objetivo hacia fuera y en la fase cercana
-    if (this.still && this.walkJobs.length) {
+    if (this.still && this.stillRebake !== false && this.walkJobs.length) {
       const cur = this.views.get(this.quarter);
       if (cur) {
         const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = cur.view.camera.pointToView(lx, ly), [px, py] = nearPoint(cur.baked, { x: vx, y: vy });
         for (const e of this.walkJobs) {
           if (e.done || e.q !== this.quarter || e.j.dead?.()) continue;
           const p = rectPriority(e.j.key, px, py);
-          if (p !== undefined) budget.push(wrapJob(e.j, { key: e.key, priority: p, run: e.run }));
+          if (p !== undefined) budget.push(wrapJob(e.j, { key: e.key, priority: this.stillRebake === 'order' ? restBase(budget) + p : p, run: e.run }));
         }
       }
       this.walkJobs = [];
@@ -685,10 +696,13 @@ export class LiveWindow {
       // a la fase de lo demás. Fuera de eso no: lo cercano se pinta en el principal y no en el horno del worker)
       // (y con el objetivo quieto: lo de alrededor primero, en la fase cercana. Andando, no: sin prioridad, en la fase de
       // lo demás, para que no se ponga delante de la sección ni se pinte en el principal)
-      const near = pre || ((this.turnNear || this.still) && q === this.quarter) ? (() => { const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = view.camera.pointToView(lx, ly); return { x: vx, y: vy }; })() : undefined;
+      const stillNear = this.still && this.stillRebake !== false;
+      const near = pre || ((this.turnNear || stillNear) && q === this.quarter) ? (() => { const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = view.camera.pointToView(lx, ly); return { x: vx, y: vy }; })() : undefined;
       // (el cielo y las luces llevan LIGHT_PRIORITY más su distancia: van justo detrás del recuadro a su misma distancia)
       const dist = (p: number) => p >= LIGHT_PRIORITY ? p - LIGHT_PRIORITY + 0.5 : p;
-      const pri = (j: ViewJob) => pre && !j.key.startsWith('exposure:') ? 1 + Math.min(62, dist(j.priority ?? 0) / 16) : this.preloading && !j.key.startsWith('exposure:') ? 1 : j.priority;
+      // (quieto y 'order': la fase de lo demás, del objetivo hacia fuera)
+      const stillOrder = stillNear && !pre && !this.turnNear && this.stillRebake === 'order';
+      const pri = (j: ViewJob) => pre && !j.key.startsWith('exposure:') ? 1 + Math.min(62, dist(j.priority ?? 0) / 16) : this.preloading && !j.key.startsWith('exposure:') ? 1 : stillOrder && j.priority !== undefined ? restBase(budget) + j.priority : j.priority;
       for (const j of rebakeChangedJobs(baked, lights, { shape: this.o.rebake ?? { band: 16, rows: 64, merge: true }, ...(near ? { near } : {}) })) {
         const p = pri(j), key = q === 0 ? j.key : `g${q}/${j.key}`;
         // (sin near en el giro que se ve: andando; se apunta para subirlo al pararse)

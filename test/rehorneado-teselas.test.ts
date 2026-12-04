@@ -113,35 +113,47 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
     expect(b.pendingPlans?.size ?? 0).toBe(0);
   });
 
-  it('quieto (STILL_UPDATES updates en el mismo sitio), lo que la ventana encoló andando vuelve a la cola con su prioridad; andando y con paradas cortas, sin ella', () => {
+  it("quieto (STILL_UPDATES updates en el mismo sitio), lo que la ventana encoló andando vuelve a la cola con prioridad: 'order' en la fase de lo demás, 'near' en la cercana, false nada; andando y con paradas cortas, sin ella", () => {
     const B = 8, ids = ['piedra', 'tierra', 'hierba'];
     const p2: Palette = { ramps: ids.map((name, i) => ({ name, colors: [`#${(30 + i * 20).toString(16)}2020`, `#${(40 + i * 20).toString(16)}3030`] })) };
     const cube = (r: number): Array<[number, number, number, number]> => { const o: Array<[number, number, number, number]> = []; for (let z = 0; z < B; z++) for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) o.push([x, y, z, material(r, (x + y + z) % 2)]); return o; };
     const set = BlockSet.fromJSON({ format: 'voxpix-set', version: 1, name: 't', size: B, palette: p2, blocks: ids.map((id, i) => ({ id, voxels: cube(i) })) } as unknown as VoxsetFile);
     const spec: RegionSpec = { seed: 2, width: 48, depth: 48, height: 8, surface: { base: 4, amplitude: 2, scale: 6 }, strata: [{ material: set.index('hierba'), depth: 1 }, { material: set.index('tierra'), depth: 1 }, { material: set.index('piedra') }] };
-    const TV = 4 * B;
-    const win = new LiveWindow({ blocks: set, spec, nx: 5, ny: 5, chunk: 4, center: [0, 0] as Trozo, margin: 1, bake: { incline: 0.5, sky: true, outline: 'both' }, viewport: [64, 40] });
-    const budget = new FrameBudget(1e6);
-    let x = TV / 2, y = TV / 2;
-    for (let k = 0; k < 4000 && (win.busy || budget.pending); k++) { win.update(x, y, budget); budget.run(); }
-    // Lo que la ventana encola de recuadros, con su prioridad, en cada update
-    let pushed: Array<number | undefined> = [];
-    // (desde aquí, una cola por pasos: una unidad por llamada, así queda trabajo al pararse)
-    const step = new FrameBudget(1, () => -1e12, { ms: 1, below: 64 });
-    const spy = { push: (j: { key: string; priority?: number }) => { if (/(?:^|\/)rect:/.test(j.key)) pushed.push(j.priority); step.push(j as never); } };
-    const up = () => { pushed = []; win.update(x, y, spy); return pushed; };
-    // Andando, con paradas cortas (el personaje se mueve en su tick: updates seguidos en el mismo sitio)
-    const walking: Array<number | undefined> = [];
-    for (let s = 0; s < 16; s++) { x += TV / 8; y += TV / 8; walking.push(...up()); step.run(); for (let k = 0; k < 3; k++) { walking.push(...up()); step.run(); } }
-    expect(walking.length).toBeGreaterThan(0);
-    expect(walking.every((p) => p === undefined)).toBe(true);
-    expect(step.pending).toBeGreaterThan(0);
-    // Un paso más (la cuenta de quieto empieza aquí); quieto: hasta STILL_UPDATES, nada; en el que llega, lo pendiente con
-    // prioridad
-    x += TV / 8; y += TV / 8; up();
-    for (let k = 1; k < STILL_UPDATES; k++) expect(up().every((p) => p === undefined)).toBe(true);
-    const still = up();
-    expect(still.length).toBeGreaterThan(0);
-    expect(still.every((p) => p !== undefined)).toBe(true);
+    const TV = 4 * B, BELOW = 64;
+    const scenario = (mode?: 'order' | 'near' | false) => {
+      const win = new LiveWindow({ blocks: set, spec, nx: 5, ny: 5, chunk: 4, center: [0, 0] as Trozo, margin: 1, bake: { incline: 0.5, sky: true, outline: 'both' }, viewport: [64, 40] });
+      if (mode !== undefined) win.stillRebake = mode;
+      const budget = new FrameBudget(1e6);
+      let x = TV / 2, y = TV / 2;
+      for (let k = 0; k < 4000 && (win.busy || budget.pending); k++) { win.update(x, y, budget); budget.run(); }
+      // Lo que la ventana encola de recuadros, con su prioridad, en cada update; desde aquí, una cola por pasos (una unidad
+      // por llamada: queda trabajo al pararse)
+      let pushed: Array<number | undefined> = [];
+      const step = new FrameBudget(1, () => -1e12, { ms: 1, below: BELOW });
+      const spy = { near: step.near, push: (j: { key: string; priority?: number }) => { if (/(?:^|\/)rect:/.test(j.key)) pushed.push(j.priority); step.push(j as never); } };
+      const up = () => { pushed = []; win.update(x, y, spy); return pushed; };
+      // Andando, con paradas cortas (el personaje se mueve en su tick: updates seguidos en el mismo sitio)
+      const walking: Array<number | undefined> = [];
+      for (let s = 0; s < 16; s++) { x += TV / 8; y += TV / 8; walking.push(...up()); step.run(); for (let k = 0; k < 3; k++) { walking.push(...up()); step.run(); } }
+      const left = step.pending;
+      // Un paso más (la cuenta de quieto empieza aquí); quieto hasta STILL_UPDATES
+      x += TV / 8; y += TV / 8; up();
+      const quiet: Array<number | undefined> = [];
+      for (let k = 1; k < STILL_UPDATES; k++) quiet.push(...up());
+      return { walking, left, quiet, still: up() };
+    };
+    for (const mode of [undefined, 'near', false] as const) {
+      const r = scenario(mode), tag = String(mode);
+      expect(r.walking.length, tag).toBeGreaterThan(0);
+      expect(r.walking.every((p) => p === undefined), tag).toBe(true);
+      expect(r.left, tag).toBeGreaterThan(0);
+      expect(r.quiet.every((p) => p === undefined), tag).toBe(true);
+      if (mode === false) { expect(r.still, tag).toEqual([]); continue; }
+      expect(r.still.length, tag).toBeGreaterThan(0);
+      expect(r.still.every((p) => p !== undefined), tag).toBe(true);
+      // 'order' (por defecto): todos en la fase de lo demás; 'near': alguno en la cercana
+      if (mode === undefined) expect(r.still.every((p) => p! >= BELOW), tag).toBe(true);
+      else expect(r.still.some((p) => p! < BELOW), tag).toBe(true);
+    }
   });
 });
