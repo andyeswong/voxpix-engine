@@ -158,8 +158,11 @@ cada trozo entero).
   fase cercana de la cola, y el velo se abre desde él. También con el objetivo quieto (`STILL_UPDATES`, 12 updates
   seguidos en el mismo sitio: no uno solo, porque un juego mueve al personaje en su tick y andando hay updates seguidos en
   el mismo sitio); al pararse, lo que la ventana encoló andando y no acabó vuelve a la cola con su prioridad de `near`.
-  Andando, sin `near` (sin prioridad, en la fase de lo demás): así no se pone delante de la sección ni se pinta en el
-  principal.
+  Quieto, `stillRebake` (opción y campo, cambiable en marcha) dice cómo: `'order'` (por defecto), del objetivo hacia
+  fuera pero en la fase de lo demás (prioridad `near.below` de la cola más la distancia); `'near'`, en la fase cercana
+  (más deprisa, pero con una sección encendida le quita sitio y deja huecos: un juego lo pone sin sección); `false`, como
+  andando. Andando, sin `near` (sin prioridad, en la fase de lo demás): así no se pone delante de la sección ni se pinta
+  en el principal.
 
 - Las luces fijas que alcanzan lo cambiado no se rehacen enteras: sobre sus mismos pesos (en un objeto nuevo, para que
   la GPU sepa que cambiaron) se recalculan solo los píxeles donde cambió el vóxel o la cara que se ve, los de vóxeles
