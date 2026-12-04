@@ -487,6 +487,12 @@ float sAt(ivec2 g, float own) {
 }
 float srcDepthAt(int x, int y) { return texelFetch(uSrcDepth, ivec2(x, y), 0).r; }
 
+// El destello: el tono más claro del agua por el color de las luces que lo dan (su media por brillo, con el canal más
+// alto a 1): con luz blanca, el tono tal cual; con una farola ámbar, ámbar (water.ts, glintOf)
+vec3 glintOf(vec3 sp3) {
+  float m = max(max(sp3.r, sp3.g), max(sp3.b, 1e-6));
+  return floor(uTones[4] * (sp3 / m) + 0.5);
+}
 void main() {
   ivec2 t = ivec2(gl_FragCoord.xy);
   vec4 sc = texelFetch(uSrcColor, t, 0);
@@ -583,7 +589,7 @@ void main() {
   int shoreQ = uIceT > 0 && basin ? int(texelFetch(uIceField, c, 0).r) : ${ICE_FAR};
   int iceLim = uIceT - bq * 16 + 256;
   if (shoreQ < ${ICE_FAR} && iceLim > 0 && shoreQ * 65536 < iceLim * iceLim) {
-    vec3 ic = spec > 0.35 ? uTones[4] : (bq >= 12 ? uIceC[1] : uIceC[0]);
+    vec3 ic = spec > 0.35 ? glintOf(sp3) : (bq >= 12 ? uIceC[1] : uIceC[0]);
     oColor = vec4(ic / 255.0, 1.0);
     oDepth = vec4(depthHere, 0.0, 0.0, 0.0);
     if (uLights) oLight = vec4(lt + sp3, sunCode(sunS));
@@ -625,7 +631,7 @@ void main() {
     cc = floor(under + (cc - under) * k + 0.5);        // (redondeado aquí, como la CPU: un empate no depende de cómo guarda el byte)
     if (uLights) { ltt = mix(sl.rgb, ltt, k); sunS = mix(sunOfCode(sl.a), sunS, k); }
   }
-  if (spec > 0.35) cc = uTones[4];
+  if (spec > 0.35) cc = glintOf(sp3);
   oColor = vec4(clamp(cc / 255.0, 0.0, 1.0), 1.0);
   oDepth = vec4(depthHere, 0.0, 0.0, 0.0);
   if (uLights) oLight = vec4(ltt, sunCode(sunS));

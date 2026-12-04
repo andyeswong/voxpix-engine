@@ -44,3 +44,27 @@ describe('el agua en los bordes de la vista', () => {
     expect(row(vy, -15)).toBeLessThanOrEqual(g1);
   });
 });
+
+describe('el destello del agua', () => {
+  it('lleva el color de la luz que lo da: con luz blanca, el tono más claro del agua; con una ámbar, ese tono por el ámbar', () => {
+    const w = lake();
+    const layer = new WaterLayer(w);
+    const b = bakeWorld(w, { topZ: 20, incline: 0.5 });
+    const vw = 120, vh = 90, vx = 40, [, py] = b.cam.project(100, 200, 1), vy = Math.floor(py - vh / 2);
+    const draw = (color: readonly [number, number, number]) => {
+      const view = new Uint8ClampedArray(vw * vh * 4), depth = new Float32Array(vw * vh).fill(Infinity), total = new Float32Array(vw * vh * 3);
+      layer.draw(b, view, depth, total, vx, vy, vw, vh, [0.2, 0.2, 0.2], 0, [{ id: 1, kind: 'lamp', x: 100, y: 200, z: 8, radius: 80, intensity: 3, color }]);
+      return view;
+    };
+    const white = draw([1, 1, 1]), amber = draw([1, 0.625, 0.25]);
+    const t4 = (layer as unknown as { tones: number[][] }).tones[4]!;
+    const want = [Math.floor(t4[0]! * 1 + 0.5), Math.floor(t4[1]! * 0.625 + 0.5), Math.floor(t4[2]! * 0.25 + 0.5)];
+    let n = 0;
+    for (let i = 0; i < vw * vh; i++) {
+      if (white[i * 4] !== t4[0] || white[i * 4 + 1] !== t4[1] || white[i * 4 + 2] !== t4[2]) continue;
+      n++;
+      expect([amber[i * 4], amber[i * 4 + 1], amber[i * 4 + 2]]).toEqual(want);
+    }
+    expect(n).toBeGreaterThan(0);
+  });
+});

@@ -975,6 +975,9 @@ export function drawWater(w: WaterGrid, b: Baked, view: Uint8ClampedArray, depth
       const sp = ndh ** 160 * kk * 3;                                   // brillo concentrado: destellos, no manchas
       if (sp > 0.02) { spec += sp; sr += l.c[0] * sp; sg += l.c[1] * sp; sb += l.c[2] * sp; }
     }
+    // El destello: el tono más claro por el color de las luces que lo dan (su media por brillo, con el canal más alto a 1):
+    // con luz blanca, el tono tal cual; con una farola ámbar, ámbar (como glintOf en la GPU)
+    const gm = Math.max(sr, sg, sb, 1e-6), glint = [Math.floor(white[0]! * (sr / gm) + 0.5), Math.floor(white[1]! * (sg / gm) + 0.5), Math.floor(white[2]! * (sb / gm) + 0.5)] as const;
     const shift = Math.max(-2, Math.min(2, Math.round(sx * 5)));        // las ondas desplazan el fondo y el reflejo
     // El hielo (waterlook.ts): la distancia de la celda a la orilla, una vez por celda
     const shoreD2 = iceF && w.basin[i] ? iceF[i]! : -1;
@@ -991,7 +994,7 @@ export function drawWater(w: WaterGrid, b: Baked, view: Uint8ClampedArray, depth
         // El hielo (waterlook.ts): opaco, sin reflejo, con la luz y el brillo de la superficie
         const bq = BAYER[(px & 3) + ((sy & 3) << 2)]!;
         if (shoreD2 >= 0 && isIce(look!.ice!, shoreD2, bq)) {
-          const ic = spec > 0.35 ? white : look!.ice!.colors[bq >= 12 ? 1 : 0];
+          const ic = spec > 0.35 ? glint : look!.ice!.colors[bq >= 12 ? 1 : 0];
           view[o] = ic[0]; view[o + 1] = ic[1]; view[o + 2] = ic[2]; view[o + 3] = 255;
           depthBuf[t] = depthHere;
           if (srcSun) look!.sun!.amount[t] = sunHere;
@@ -1035,7 +1038,7 @@ export function drawWater(w: WaterGrid, b: Baked, view: Uint8ClampedArray, depth
           if (srcSun) sunS = srcSun[t]! + (sunS - srcSun[t]!) * k;
           if (srcTotal) { ltr = srcTotal[q]! + (ltr - srcTotal[q]!) * k; ltg = srcTotal[q + 1]! + (ltg - srcTotal[q + 1]!) * k; ltb = srcTotal[q + 2]! + (ltb - srcTotal[q + 2]!) * k; }
         }
-        if (spec > 0.35) { cr = white[0]; cg = white[1]; cb = white[2]; }
+        if (spec > 0.35) { cr = glint[0]; cg = glint[1]; cb = glint[2]; }
         view[o] = cr; view[o + 1] = cg; view[o + 2] = cb; view[o + 3] = 255;
         depthBuf[t] = depthHere;
         if (srcSun) look!.sun!.amount[t] = sunS;
