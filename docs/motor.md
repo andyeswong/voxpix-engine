@@ -384,9 +384,10 @@ const rule = { on: 'hierba', density: 0.002, spacing: 12, structure: structureCe
   cualquier bloque; `props` es lo demás, igual para todas.
 - La luz: cada pieza con vóxeles de rampa emisiva (una ventana encendida, un fuego, un farol) emite una luz de bloque
   (`emits`, una fija al ponerse) desde el centro de esos vóxeles y con su color medio (el canal más alto a 1), como una
-  antorcha puesta; con giro, sale del mismo sitio del dibujo. `light: { kind, radius, intensity }` la ajusta (por defecto
-  `'lamp'`), `light: false` la quita y un `emits` en `props` manda (`pieceLight`). Una ventana que cae en dos celdas son
-  dos luces.
+  antorcha puesta; con giro, sale del mismo sitio del dibujo. `light: { kind, radius, intensity, color }` la ajusta (por
+  defecto `'lamp'`); `color` elige el de la luz en vez del medio de los vóxeles (`'#rrggbb'`, con el canal más alto a 1
+  como el medio, o `[r, g, b]` tal cual), para cuando el brillo de los vóxeles no es el color que debe dar la luz.
+  `light: false` la quita y un `emits` en `props` manda (`pieceLight`). Una ventana que cae en dos celdas son dos luces.
 - La estructura (`Structure`) guarda por giro su tamaño en celdas, sus piezas y `door`: la celda de abajo de la cara
   de delante (la de y mínima del modelo sin girar) que está vacía entre dos piezas, girada con la estructura; null si
   no hay. Sirve para alinear la puerta con un camino sin mirar el modelo.
