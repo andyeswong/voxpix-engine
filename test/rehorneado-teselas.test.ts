@@ -8,6 +8,9 @@ import { StaticVoxels, WorldState } from '../src/world/state';
 import { WorldView } from '../src/world/view';
 import { bakeWorld, rebakeChangedJobs, REBAKE_TILE, type Baked } from '../src/world/bake';
 import { FrameBudget } from '../src/view/budget';
+import { BlockSet, type VoxsetFile } from '../src/world/blocks';
+import { LiveWindow, type Trozo } from '../src/world/live';
+import { type RegionSpec } from '../src/world/regiongen';
 
 const pal: Palette = { ramps: [{ name: 'p', colors: ['#202020', '#606060', '#a0a0a0'] }, { name: 'h', colors: ['#103010', '#307030', '#50a050'] }] };
 const W = 256, D = 256;
@@ -60,5 +63,43 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
     let differ = 0;
     for (let i = 0; i < b.rgba.length; i++) if (b.rgba[i] !== one.b.rgba[i]) differ++;
     expect(differ).toBe(0);
+  });
+
+  it('tras girar (turnTo), la ventana rehornea lo demás del giro nuevo desde el objetivo hacia fuera', () => {
+    const B = 8, ids = ['piedra', 'tierra', 'hierba'];
+    const p2: Palette = { ramps: ids.map((name, i) => ({ name, colors: [`#${(30 + i * 20).toString(16)}2020`, `#${(40 + i * 20).toString(16)}3030`] })) };
+    const cube = (r: number): Array<[number, number, number, number]> => { const o: Array<[number, number, number, number]> = []; for (let z = 0; z < B; z++) for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) o.push([x, y, z, material(r, (x + y + z) % 2)]); return o; };
+    const set = BlockSet.fromJSON({ format: 'voxpix-set', version: 1, name: 't', size: B, palette: p2, blocks: ids.map((id, i) => ({ id, voxels: cube(i) })) } as unknown as VoxsetFile);
+    const spec: RegionSpec = { seed: 2, width: 48, depth: 48, height: 8, surface: { base: 4, amplitude: 2, scale: 6 }, strata: [{ material: set.index('hierba'), depth: 1 }, { material: set.index('tierra'), depth: 1 }, { material: set.index('piedra') }] };
+    const TV = 4 * B;
+    const win = new LiveWindow({ blocks: set, spec, nx: 5, ny: 5, chunk: 4, center: [0, 0] as Trozo, margin: 1, bake: { incline: 0.5, sky: true, outline: 'both' }, viewport: [64, 40] });
+    let t = 0;
+    const budget = new FrameBudget(2, () => (t += 0.4), { ms: 2, below: 64 });
+    const x = TV / 2, y = TV / 2;
+    for (let k = 0; k < 4000 && (win.busy || budget.pending); k++) { win.update(x, y, budget); budget.run(); }
+    win.turnTo(1);
+    const at: Array<{ frame: number; x0: number; y0: number; x1: number; y1: number }> = [];
+    let b: Baked | null = null, seen = 0;
+    for (let f = 0; f < 40000 && (f < 5 || win.busy || budget.pending); f++) {
+      win.update(x, y, budget); budget.run();
+      if (win.quarter !== 1) continue;
+      if (b !== win.baked) { b = win.baked; seen = b.published.serial; }
+      for (const r of b.published.rects) if (r.serial > seen && !r.sky) at.push({ frame: f, ...r });
+      seen = b.published.serial;
+    }
+    expect(win.quarter).toBe(1);
+    expect(at.length).toBeGreaterThan(4);
+    // El objetivo en la imagen girada, y las esquinas de la imagen
+    const vs = b!.source, [lx, ly] = win.toLocal(x, y), [vx, vy] = win.view.camera.pointToView(lx, ly);
+    const first = (px: number, py: number) => Math.min(...at.filter((r) => px >= r.x0 && px <= r.x1 && py >= r.y0 && py <= r.y1).map((r) => r.frame));
+    const [cx, cy] = b!.cam.project(vx, vy, vs.height[Math.floor(vy) * vs.width + Math.floor(vx)]!);
+    const c0 = first(Math.round(cx), Math.round(cy));
+    const far = [[4, 4], [vs.width - 5, 4], [4, vs.depth - 5], [vs.width - 5, vs.depth - 5]].map(([qx, qy]) => {
+      const [px, py] = b!.cam.project(qx!, qy!, vs.height[qy! * vs.width + qx!]!);
+      return first(Math.round(px), Math.round(py));
+    }).filter((f) => Number.isFinite(f));
+    expect(far.length).toBeGreaterThan(0);
+    for (const f of far) expect(c0).toBeLessThanOrEqual(f);
+    expect(Math.max(...far)).toBeGreaterThan(c0);
   });
 });
