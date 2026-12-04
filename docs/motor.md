@@ -142,6 +142,13 @@ contorno). Las sombras de las luces fijas leen los vóxeles directamente: `baked
 Debajo está `rebakeJobs(baked, trozos, luces, cajas?)`, para quien lleve sus propios trozos cambiados (sin cajas,
 cada trozo entero).
 
+- Lo cambiado sale en recuadros por teselas de `shape.tile` x `shape.tile` trozos (por defecto `REBAKE_TILE`, 4; 0, sin
+  teselas): ningún recuadro pasa de una tesela, y con `near` (el jugador) la cola los pinta del centro hacia fuera, los
+  de la pantalla en su fase cercana. Antes, tras un giro, todo lo cambiado salía como UN recuadro de la ventana entera
+  (`merge` junta columnas seguidas), que la cola pintaba en ~13 s con el velo de carga tapando toda su zona; partido,
+  cada tesela se publica sola y el velo se abre desde el jugador (`test/rehorneado-teselas.test.ts`). Lo pintado es lo
+  mismo; más teselas son más bordes (contorno y cielo por recuadro).
+
 - Las luces fijas que alcanzan lo cambiado no se rehacen enteras: sobre sus mismos pesos (en un objeto nuevo, para que
   la GPU sepa que cambiaron) se recalculan solo los píxeles donde cambió el vóxel o la cara que se ve, los de vóxeles
   dentro de la caja, y los que miran a la luz por un segmento que cruza la caja (su sombra puede haber cambiado); estos
