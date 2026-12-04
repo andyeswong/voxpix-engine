@@ -1142,6 +1142,10 @@ state.waterAt(x, y);                        // { depth, surface } o null
 state.groundAt(x, y); state.solidAt(x, y, z);
 ```
 
+Las luces alumbran la superficie multiplicando su tono (azul) con tope 1 por canal, así que una luz cálida no la vuelve
+cálida; el destello cerca de una fuente sí lleva su color: el tono más claro del agua por el color medio de las luces que
+lo dan (con el canal más alto a 1). Con luz blanca, el tono tal cual; con una farola ámbar, ámbar. También en el hielo.
+
 ### Agua en un mundo alto
 
 El agua de arriba se pensó para salas bajas. En un mundo de bloques alto (suelo a z 40-60) se usa con estas piezas:
