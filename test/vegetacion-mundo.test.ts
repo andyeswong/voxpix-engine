@@ -32,8 +32,8 @@ describe('sin follaje, todo da lo mismo que antes', () => {
       // pasaron a medir lo mismo (16; antes 32 la norte, 12 los lados y 6 la del sur): eran 16ba0b9afa358c56,
       // 1b8e8448d24159ed y 6605829d81b3542e. Los vóxeles que cambiaron son solo los de las paredes y la fachada. frame
       // cambió otra vez a propósito cuando el destello del agua pasó a llevar el color de la luz (el farol es cálido): era
-      // e0f9b8566e9c81fd
-      .toEqual({ bake: 'b13eb866dce4c54c', weights: 'd72f7aa659b4f2f2', frame: '21d396bdb00bfd34', render: 'bb67a43624a8b6d9', light: 'd4d74866a7d23f78' });
+      // e0f9b8566e9c81fd; y otra cuando la superficie pasó a teñirse con las luces cercanas (warmShift): 21d396bdb00bfd34
+      .toEqual({ bake: 'b13eb866dce4c54c', weights: 'd72f7aa659b4f2f2', frame: 'e3f67c38828ca916', render: 'bb67a43624a8b6d9', light: 'd4d74866a7d23f78' });
   }, 240000);
 });
 

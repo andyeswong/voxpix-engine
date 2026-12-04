@@ -4,7 +4,7 @@
 //
 // Todas las texturas de la vista guardan la fila 0 arriba, como los arrays de la CPU: la fila de un fragmento es
 // int(gl_FragCoord.y). Solo el último paso, al pintar en el lienzo, da la vuelta.
-import { DEEP_FROM, DEEP_TO, DEEP_R, WATER_SHOW } from '../../world/water';
+import { DEEP_FROM, DEEP_TO, DEEP_R, WATER_SHOW, WARM_K, WARM_MAX } from '../../world/water';
 import { CLOUD_DARK, SUN_Q } from '../../world/sunlight';
 import { SNOW_COLOR, SNOW_MIX } from '../../world/precipitation';
 import { CLEAR_BASE, CLEAR_STEP, CLEAR_MAX, ICE_FAR } from '../../world/waterlook';
@@ -493,6 +493,15 @@ vec3 glintOf(vec3 sp3) {
   float m = max(max(sp3.r, sp3.g), max(sp3.b, 1e-6));
   return floor(uTones[4] * (sp3 / m) + 0.5);
 }
+// El tinte de las luces cercanas en la superficie, entero (water.ts, warmShift: los mismos pasos)
+vec3 warmShift(vec3 p) {
+  float m = max(max(p.r, p.g), p.b);
+  if (!(m > 0.0)) return vec3(0.0);
+  float a = floor(min(${glf(WARM_MAX)}, ${glf(WARM_K)} * m) * 64.0 + 0.5);
+  vec3 h = floor(p / m * 256.0 + 0.5);
+  float L = 5.0 * h.r + 9.0 * h.g + 2.0 * h.b;
+  return floor(a * (h * 16.0 - L) * 255.0 / 262144.0 + 0.5);
+}
 void main() {
   ivec2 t = ivec2(gl_FragCoord.xy);
   vec4 sc = texelFetch(uSrcColor, t, 0);
@@ -562,7 +571,7 @@ void main() {
   float alpha = !basin ? min(0.6, d) : d >= 1.5 ? 1.0 : min(1.0, 0.45 + d * 0.35 + (tone == 4 ? 0.4 : 0.0));
   vec3 lt = max(vec3(uGlow), uAmbient * vec3(1.25, 1.25, 1.3));
   float sunS = uSun && uLights ? uSunFace[4] * cloudShade(float(gx * CELL + 1), float(gy * CELL + 1)) : 0.0;
-  vec3 sp3 = vec3(0.0);
+  vec3 sp3 = vec3(0.0), pl = vec3(0.0);
   float spec = 0.0;
   float caustic = 1.0 + clamp(-lap * 6.0, -0.6, 2.5);
   if (uLights) for (int i = 0; i < uNLights; i++) {
@@ -578,6 +587,7 @@ void main() {
     vec3 L = vec3(dx, dy, dz) / dist;
     float ndl = max(0.0, dot(vec3(nx, ny, nz), L) / nl);
     lt += lightCol(i).rgb * kk * (0.4 + 0.6 * ndl);
+    pl += lightCol(i).rgb * kk * (0.4 + 0.6 * ndl);
     vec3 h = vec3(L.x, L.y + uVy, L.z + uVz);
     float ndh = max(0.0, dot(vec3(nx, ny, nz), h) / (nl * length(h)));
     float sp = pow(ndh, 160.0) * kk * 3.0;
@@ -623,6 +633,8 @@ void main() {
     if (uLights) ltt += (texelFetch(uSrcLight, rt, 0).rgb - ltt) * m;
     break;
   }
+  // El tinte de las luces cercanas (water.ts, warmShift)
+  cc = clamp(cc + warmShift(pl), 0.0, 255.0);
   // Lo sumergido que se ve a través del agua (waterlook.ts, seenThrough)
   if (mod(sl.a, 2.0) > 0.5) {
     float down = abs(uA * (sd - depthHere) / (uF1 - uA * uF2));

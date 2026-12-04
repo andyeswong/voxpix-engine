@@ -1157,9 +1157,13 @@ state.waterAt(x, y);                        // { depth, surface } o null
 state.groundAt(x, y); state.solidAt(x, y, z);
 ```
 
-Las luces alumbran la superficie multiplicando su tono (azul) con tope 1 por canal, así que una luz cálida no la vuelve
-cálida; el destello cerca de una fuente sí lleva su color: el tono más claro del agua por el color medio de las luces que
-lo dan (con el canal más alto a 1). Con luz blanca, el tono tal cual; con una farola ámbar, ámbar. También en el hielo.
+Las luces alumbran la superficie multiplicando su tono (azul) con tope 1 por canal, así que por sí solas una luz cálida no
+la vuelve cálida. Dos cosas llevan su color:
+- La superficie se tiñe con el matiz de las luces de bloque y puntuales que la alcanzan (`warmShift`: su color con el
+  canal más alto a 1 menos su luminancia, por `WARM_K` por su brillo, hasta `WARM_MAX`). La luz blanca no tiene matiz, y
+  el sol y el ambiente no entran: de día y con luz blanca, el agua queda igual.
+- El destello cerca de una fuente es el tono más claro del agua por el color medio de las luces que lo dan (con el canal
+  más alto a 1). También en el hielo.
 
 ### Agua en un mundo alto
 
