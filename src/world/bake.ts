@@ -1005,7 +1005,8 @@ const LIGHT_CHECK = 4;    // píxeles entre dos miradas al reloj dentro de un pa
 // tile: los trozos cambiados se agrupan antes por baldosas de tile x tile trozos de vóxeles (un
 // trozo de la ventana viva: T / 16), y cada baldosa da sus recuadros: trabajo acotado (y poco que tirar al cancelar)
 // tile: los trozos se agrupan por teselas de tile x tile trozos (de vóxeles) antes de formar recuadros: ninguno pasa de una
-// tesela. Por defecto REBAKE_TILE; 0, sin teselas (un recuadro puede ser toda la ventana)
+// tesela. Por defecto REBAKE_TILE en rebakeJobs; en rebakeChangedJobs, REBAKE_TILE con near y 0 sin él. 0, sin teselas
+// (un recuadro puede ser toda la ventana)
 export interface RebakeShape { band?: number; merge?: boolean; rows?: number; tile?: number }
 export const REBAKE_TILE = 4;
 
@@ -1721,7 +1722,10 @@ export function rebakeChangedJobs(b: Baked, lights: readonly WorldLight[], opts:
   const { chunks, boxes } = changedBoxes(b);
   // Los trozos que cambiaron por el mundo (no solo por un corte de vista)
   const worldChunks = chunks.filter((c) => b.source.worldChangedSince(c, since));
-  const jobs = rebakeJobs(b, chunks, lights, boxes, opts.shape);
+  // (por teselas solo con near: partir sirve para pintar del jugador hacia fuera. Sin near, una tesela es un recuadro más
+  // con su coste fijo, y las de una franja que entra se pisan en alto: andando, la cola costaba ~15 % más que sin teselas)
+  const shape = { ...opts.shape, tile: opts.shape?.tile ?? (opts.near ? REBAKE_TILE : 0) };
+  const jobs = rebakeJobs(b, chunks, lights, boxes, shape);
   const n = opts.near;
   // Lo expuesto que el horneado inicial no preparó: una vez, sin prioridad (detrás de todo)
   const extra: ViewJob[] = [];

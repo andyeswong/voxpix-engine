@@ -103,6 +103,18 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
     expect(Math.max(...far)).toBeGreaterThan(c0);
   });
 
+  it('sin near, sin teselas: lo mismo que tile 0 (andando no hace falta el orden, y cada tesela cuesta)', () => {
+    const keys = (shape?: { band: number; rows: number; merge: boolean; tile?: number }) => {
+      const { st, b } = world();
+      for (let c = 0; c < st.cols * st.rows; c++) st.touch(c);
+      return rebakeChangedJobs(b, [], shape ? { shape } : {}).filter((j) => j.key.startsWith('rect:')).map((j) => j.key);
+    };
+    expect(keys(SHAPE)).toEqual(keys({ ...SHAPE, tile: 0 }));
+    expect(keys(SHAPE).length).toBe(1);
+    // (y pedidas a mano, sí)
+    expect(keys({ ...SHAPE, tile: REBAKE_TILE }).length).toBeGreaterThan(4);
+  });
+
   it('pedido otra vez antes de acabar (cada trozo que se escribe vuelve a pedir sus teselas): el sustituido no deja ficha', () => {
     const { st, b } = world();
     const all = Array.from({ length: st.cols * st.rows }, (_, c) => c);

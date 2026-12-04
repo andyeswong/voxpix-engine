@@ -147,7 +147,8 @@ cada trozo entero).
   de la pantalla en su fase cercana. Antes, tras un giro, todo lo cambiado salía como UN recuadro de la ventana entera
   (`merge` junta columnas seguidas), que la cola pintaba en ~13 s con el velo de carga tapando toda su zona; partido,
   cada tesela se publica sola y el velo se abre desde el jugador (`test/rehorneado-teselas.test.ts`). Lo pintado es lo
-  mismo; más teselas son más bordes (contorno y cielo por recuadro).
+  mismo; más teselas son más bordes (contorno y cielo por recuadro). `rebakeChangedJobs` solo parte con `near` (sin él,
+  tile 0 por defecto): partir sirve para el orden, y andando cada tesela era coste de más (~15 % de cola en un paseo).
 - Cada trozo que se escribe vuelve a pedir sus teselas con la misma clave: lo sustituido deja su ficha de
   `pendingPlans` (si no, quedaba huérfana y el velo de carga tapaba sus trozos hasta el siguiente corrimiento) y sus
   planes van a `Baked.supersededPlans`, que el siguiente corrimiento vuelve a marcar (sin eso, con un corte a medias, una
