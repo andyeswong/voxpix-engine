@@ -162,6 +162,8 @@ export class LiveWindow {
   private turnPrep: { q: Quarter; job: ViewJob | null } | null = null;
   // (el núcleo dejado a medias: lo que pidió fuera se cancela, para que nada lo espere ni guarde su horneado)
   private turnAbort: (() => void) | null = null;
+  // Tras un giro, hasta que se acaba su rehorneado: lo de la vista nueva va con near (update)
+  private turnNear = false;
   private turnRest: { q: Quarter; job: ViewJob } | null = null;
 
   constructor(opts: LiveWindowOptions) {
@@ -277,6 +279,7 @@ export class LiveWindow {
     if (!this.views.has(q)) throw new Error(`LiveWindow: el giro ${q} no está horneado (quarters: ${this.quarters.join(', ')})`);
     const old = this.quarter;
     this.quarter = q;
+    if (old !== q) this.turnNear = true;
     if (old === q || this.live.has(old)) { this.applyRemote(); return; }
     const v = this.views.get(old);
     this.views.delete(old);
@@ -483,6 +486,7 @@ export class LiveWindow {
       baked.version = V1;
       this.views.set(q, { view, baked });
       this.quarter = q;
+      this.turnNear = true;
       // El velo de carga del giro nuevo: el núcleo listo; lo demás, sin hacer hasta que turn-rest lo copie y lo marque (y
       // lo que la ventana aún no escribió, sin generar)
       markVeilAll(baked, VEIL_MISSING);
@@ -648,7 +652,10 @@ export class LiveWindow {
       // (en la carga del principio y tras un salto, el rehorneado va cercano, detrás de los trozos y por distancia al
       // objetivo en pantalla, lo de cerca primero; lo expuesto, detrás de todo)
       const pre = this.preloading && q === this.quarter;
-      const near = pre ? (() => { const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = view.camera.pointToView(lx, ly); return { x: vx, y: vy }; })() : undefined;
+      // (tras un giro, hasta que su rehorneado acaba, también con near: lo de la pantalla primero y del objetivo hacia
+      // fuera, en la fase cercana de la cola, y el velo se abre desde él. Antes, lo demás del giro iba en orden de columnas
+      // a la fase de lo demás. Fuera de eso no: lo cercano se pinta en el principal y no en el horno del worker)
+      const near = pre || (this.turnNear && q === this.quarter) ? (() => { const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = view.camera.pointToView(lx, ly); return { x: vx, y: vy }; })() : undefined;
       // (el cielo y las luces llevan LIGHT_PRIORITY más su distancia: van justo detrás del recuadro a su misma distancia)
       const dist = (p: number) => p >= LIGHT_PRIORITY ? p - LIGHT_PRIORITY + 0.5 : p;
       const pri = (j: ViewJob) => pre && !j.key.startsWith('exposure:') ? 1 + Math.min(62, dist(j.priority ?? 0) / 16) : this.preloading && !j.key.startsWith('exposure:') ? 1 : j.priority;
@@ -658,6 +665,10 @@ export class LiveWindow {
       }
     }
     if (lastPreload && !this.pendingRebake) this.preloading = false;
+    if (this.turnNear && !this.turnRest && !this.turnPrep) {
+      const cur = this.views.get(this.quarter);
+      if (cur && !cur.baked.source.changedSince(cur.baked.version).length && !cur.baked.pendingPlans?.size) this.turnNear = false;
+    }
   }
 
   // Corre la ventana dx, dy trozos: el juego guarda lo que sale (aún en el store), y el trabajo de la cola hace el resto

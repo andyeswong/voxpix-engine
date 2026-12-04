@@ -148,6 +148,10 @@ cada trozo entero).
   (`merge` junta columnas seguidas), que la cola pintaba en ~13 s con el velo de carga tapando toda su zona; partido,
   cada tesela se publica sola y el velo se abre desde el jugador (`test/rehorneado-teselas.test.ts`). Lo pintado es lo
   mismo; más teselas son más bordes (contorno y cielo por recuadro).
+- La ventana viva rehornea lo suyo del giro que se ve con `near` (el objetivo) en la carga del principio y, ahora, también
+  tras un giro hasta que se acaba ese rehorneado: lo demás del giro va del objetivo hacia fuera, lo de la pantalla en la
+  fase cercana de la cola, y el velo se abre desde él. Fuera de eso, sin `near`: lo cercano se pinta en el principal y
+  no en el horno del worker.
 
 - Las luces fijas que alcanzan lo cambiado no se rehacen enteras: sobre sus mismos pesos (en un objeto nuevo, para que
   la GPU sepa que cambiaron) se recalculan solo los píxeles donde cambió el vóxel o la cara que se ve, los de vóxeles
