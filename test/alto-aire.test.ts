@@ -3,7 +3,7 @@
 // encima no se rehornea; y lo horneado sigue siendo lo mismo que una ventana hecha de nuevo en ese sitio
 import { describe, it, expect } from 'vitest';
 import { material, type Palette } from '../src/core';
-import { type RegionSpec } from '../src/world/regiongen';
+import { generateRegion, regionTop, type RegionSpec } from '../src/world/regiongen';
 import { BlockSet, type VoxsetFile } from '../src/world/blocks';
 import { FrameBudget } from '../src/view/budget';
 import { LiveWindow, type Trozo } from '../src/world/live';
@@ -90,5 +90,53 @@ describe('mundo alto: el aire de encima no se rehornea', () => {
     const L = sectionLayer(b, cut)!;
     expect(L.count).toBeGreaterThan(0);
     expect(L.y).toBeGreaterThanOrEqual(fy0 - 1);
+  });
+
+  it('regionTop acota lo que genera un mapa: por encima, solo aire', () => {
+    const wet: RegionSpec = { ...SPEC, seed: 11, seaLevel: 5, water: T('piedra'), surface: { base: 4, amplitude: 3, scale: 5 } };
+    for (const spec of [SPEC, wet]) {
+      const top = regionTop(spec);
+      let max = -1;
+      for (let ry = -2; ry < 2; ry++) for (let rx = -2; rx < 2; rx++) {
+        const r = generateRegion(spec, { x0: rx * 8, y0: ry * 8, z0: 0, width: 8, depth: 8, height: spec.height });
+        const { width: w, depth: d, height: h } = r.region;
+        for (let z = 0; z < h; z++) for (let i = 0; i < w * d; i++) if (r.cells[z * w * d + i]) max = Math.max(max, z);
+      }
+      expect(max).toBeLessThanOrEqual(top);
+      expect(top).toBeLessThan(spec.height - 1);                // y queda muy por debajo del tope del mundo
+    }
+  });
+
+  it('con bake.topZ desde regionTop, la imagen es la de zMax sin las filas de aire de arriba, también andando', () => {
+    const topZ = (regionTop(SPEC) + 1 + 2) * B;
+    const small = (center: Trozo) => new LiveWindow({ blocks: set, spec: SPEC, nx: 5, ny: 5, chunk: TB, center, margin: 1, bake: { ...OPTS, topZ } });
+    const same = (a: Baked, b: Baked) => {
+      // a: la de topZ; b: la de zMax. Las mismas columnas; las filas de a son las de b corridas lo que baja el origen
+      const dy = b.options.originY - a.options.originY;
+      expect(dy).toBe(H * B - topZ);
+      expect(a.height).toBe(b.height - dy);
+      let n = 0;
+      for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) {
+        const i = y * a.width + x, j = (y + dy) * b.width + x;
+        let d = a.face[i] !== b.face[j] || !(a.pick[i] === b.pick[j] || (Number.isNaN(a.pick[i]!) && Number.isNaN(b.pick[j]!))) || a.sky![i] !== b.sky![j];
+        for (let c = 0; c < 4 && !d; c++) d = a.rgba[i * 4 + c] !== b.rgba[j * 4 + c];
+        if (d) n++;
+      }
+      // y por encima, en la de zMax, nada
+      for (let j = 0; j < dy * b.width; j++) if (b.rgba[j * 4 + 3] || b.pick[j] === b.pick[j]) n++;
+      return n;
+    };
+    expect(same(small([0, 0]).baked, make([0, 0]).baked)).toBe(0);
+    const win = small([0, 0]);
+    const budget = new FrameBudget(1e6);
+    const settle = () => { for (let k = 0; k < 2000 && (win.busy || budget.pending); k++) budget.run(); };
+    win.update(0, 0, budget); settle();
+    let x = TV / 2, y = TV / 2;
+    for (let s = 0; s < 4 * 8; s++) {
+      if (s < 16) x += TV / 8; else y += TV / 8;
+      win.update(x, y, budget); budget.run(); win.update(x, y, budget); settle(); win.update(x, y, budget); settle();
+    }
+    expect(diff(win.baked, small([win.tx0 + 2, win.ty0 + 2]).baked)).toBe(0);
+    expect(same(win.baked, make([win.tx0 + 2, win.ty0 + 2]).baked)).toBe(0);
   });
 });

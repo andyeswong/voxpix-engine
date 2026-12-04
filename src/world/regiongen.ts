@@ -49,6 +49,18 @@ const hash3 = (x: number, y: number, z: number, seed: number) => lattice(x, Math
 // La caja de trabajo: columnas [x0, x1] x [y0, y1] (extremos incluidos) y las z [zlo, zhi]
 interface Box { x0: number; y0: number; x1: number; y1: number; zlo: number; zhi: number }
 
+// La capa de bloque más alta que puede ocupar lo que genera spec, sea cual sea la región: el relieve más alto (base +
+// amplitude, recortado al alto del mundo), el agua (hasta seaLevel) y, encima, lo que siembran sus reglas (sumadas: una
+// puede caer sobre lo que sembró otra). Por encima, en todo el mundo generado, solo hay aire. Para hornear un mundo alto
+// sin pagar ese aire: LiveWindow con bake.topZ = (regionTop(spec) + 1 + margen) * N (docs/motor.md, Un mundo alto)
+export function regionTop(spec: RegionSpec): number {
+  const top = spec.height - 1;
+  const relief = Math.min(top, Math.round(spec.surface.base + spec.surface.amplitude));
+  const sown = (spec.scatter ?? []).reduce((a, r) => a + Math.max(0, ...r.structure.map(([, , dz]) => dz)), 0);
+  const water = spec.water && spec.seaLevel !== undefined ? spec.seaLevel : -1;
+  return Math.min(top, Math.max(relief + sown, water));
+}
+
 export function generateRegion(spec: RegionSpec, region: Region): GeneratedRegion {
   if (!spec.strata.length) throw new Error('el mapa necesita al menos un estrato');
   // floor: la capa de abajo (las cuevas no la tocan; el relieve no baja de ella). solidFrom: desde dónde hay materia

@@ -797,6 +797,14 @@ alto de las columnas), el cielo de cada píxel, el agua (2D) y la colisión. Lo 
   recuadro de la capa, también donde no hay nada. El pintor por franjas (`SectionPainter`) corta sus bandas de `BAND`
   filas en la misma rejilla que si la capa empezara en `zMax` (se salta las bandas de aire, pero los cortes caen donde
   siempre), y una franja pintada con otras filas (lo más alto subió) ya no vale.
+- **La imagen horneada**: su alto es `fondo x incline + topZ + 12`, una fila por cada vóxel de alto del mundo, en cada
+  giro vivo, aunque sea aire (con 384 de alto y 1664 de fondo, unos 34 MB más por giro que con 96). La ventana viva
+  hornea con `topZ = zMax + 1`, y `bake.topZ` lo cambia. `regionTop(spec)` (regiongen) da la capa de bloque más alta que
+  puede ocupar lo que genera el mapa (el relieve más alto, el agua y lo que siembran sus reglas, sumadas): con
+  `bake: { topZ: (regionTop(spec) + 1 + margen) * N }` la imagen es la misma que con `zMax` sin las filas de aire de
+  arriba, también andando (`test/alto-aire.test.ts`). La pega: lo que se construya por encima de ese techo se recorta en
+  el borde norte de la ventana (sale por arriba de la imagen) y no tapa la luz de las luces horneadas (sus rayos llegan
+  a `topZ + 1`). Con un margen de un par de capas sobre lo generado, para construir encima. La imagen aún no crece sola.
 
 ## Caminos por niveles
 
