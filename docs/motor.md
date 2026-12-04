@@ -157,10 +157,11 @@ cada trozo entero).
   fase cercana de la cola, y el velo se abre desde él. También con el objetivo quieto (`STILL_UPDATES`, 12 updates
   seguidos en el mismo sitio: no uno solo, porque un juego mueve al personaje en su tick y andando hay updates seguidos en
   el mismo sitio); al pararse, lo que la ventana encoló andando y no acabó vuelve a la cola con su prioridad de `near`.
-  Quieto, `stillRebake` (opción y campo, cambiable en marcha) dice cómo: `'order'` (por defecto), del objetivo hacia
-  fuera pero en la fase de lo demás (prioridad `near.below` de la cola más la distancia); `'near'`, en la fase cercana
-  (más deprisa, pero con una sección encendida le quita sitio y deja huecos: un juego lo pone sin sección); `false`, como
-  andando. Andando, sin `near` (sin prioridad, en la fase de lo demás): así no se pone delante de la sección ni se pinta
+  Quieto, `stillRebake` (opción y campo, cambiable en marcha) dice cómo: `false` (por defecto), como andando; `'near'`,
+  del objetivo hacia fuera en la fase cercana; `'order'`, en ese orden pero en la fase de lo demás (prioridad
+  `near.below` de la cola más la distancia). Con una sección encendida, `'near'` y también `'order'` le quitan sitio y
+  dejan huecos (lo que lleva prioridad va delante de ella cuando no la lleva): un juego pone `'near'` sin sección y
+  `false` con ella. Andando, sin `near` (sin prioridad, en la fase de lo demás): así no se pone delante de la sección ni se pinta
   en el principal.
 
 - Las luces fijas que alcanzan lo cambiado no se rehacen enteras: sobre sus mismos pesos (en un objeto nuevo, para que

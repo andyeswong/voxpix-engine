@@ -113,7 +113,7 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
     expect(b.pendingPlans?.size ?? 0).toBe(0);
   });
 
-  it("quieto (STILL_UPDATES updates en el mismo sitio), lo que la ventana encoló andando vuelve a la cola con prioridad: 'order' en la fase de lo demás, 'near' en la cercana, false nada; andando y con paradas cortas, sin ella", () => {
+  it("quieto (STILL_UPDATES updates en el mismo sitio), lo que la ventana encoló andando vuelve a la cola con prioridad: 'near' en la cercana, 'order' en la de lo demás, false (por defecto) nada; andando y con paradas cortas, sin ella", () => {
     const B = 8, ids = ['piedra', 'tierra', 'hierba'];
     const p2: Palette = { ramps: ids.map((name, i) => ({ name, colors: [`#${(30 + i * 20).toString(16)}2020`, `#${(40 + i * 20).toString(16)}3030`] })) };
     const cube = (r: number): Array<[number, number, number, number]> => { const o: Array<[number, number, number, number]> = []; for (let z = 0; z < B; z++) for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) o.push([x, y, z, material(r, (x + y + z) % 2)]); return o; };
@@ -142,17 +142,17 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
       for (let k = 1; k < STILL_UPDATES; k++) quiet.push(...up());
       return { walking, left, quiet, still: up() };
     };
-    for (const mode of [undefined, 'near', false] as const) {
+    for (const mode of [undefined, 'near', 'order', false] as const) {
       const r = scenario(mode), tag = String(mode);
       expect(r.walking.length, tag).toBeGreaterThan(0);
       expect(r.walking.every((p) => p === undefined), tag).toBe(true);
       expect(r.left, tag).toBeGreaterThan(0);
       expect(r.quiet.every((p) => p === undefined), tag).toBe(true);
-      if (mode === false) { expect(r.still, tag).toEqual([]); continue; }
+      if (mode === false || mode === undefined) { expect(r.still, tag).toEqual([]); continue; }        // (false, el de por defecto)
       expect(r.still.length, tag).toBeGreaterThan(0);
       expect(r.still.every((p) => p !== undefined), tag).toBe(true);
-      // 'order' (por defecto): todos en la fase de lo demás; 'near': alguno en la cercana
-      if (mode === undefined) expect(r.still.every((p) => p! >= BELOW), tag).toBe(true);
+      // 'order': todos en la fase de lo demás; 'near': alguno en la cercana
+      if (mode === 'order') expect(r.still.every((p) => p! >= BELOW), tag).toBe(true);
       else expect(r.still.some((p) => p! < BELOW), tag).toBe(true);
     }
   });

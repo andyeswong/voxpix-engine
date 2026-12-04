@@ -86,11 +86,11 @@ export interface LiveWindowOptions {
   // Cómo se rehornea lo que entra (rebakeJobs): por defecto pasos de 16 columnas x 64 filas y un recuadro por tramo de
   // trozos (bench-viva, sin freno: de ~1020 a ~660 ms por trozo cruzado, y la llamada más larga de 8 a 5 ms)
   rebake?: RebakeShape;
-  // Con el objetivo quieto (STILL_UPDATES), cómo va lo que la ventana rehornea: 'order' (por defecto), del objetivo hacia
-  // fuera pero en la fase de lo demás de la cola (su prioridad, near.below de la cola más la distancia: delante de lo que
-  // no lleva prioridad, detrás de lo cercano como la sección); 'near', además en la fase cercana (más deprisa, pero le
-  // quita sitio a la sección: con una sección encendida, huecos); false, como andando. LiveWindow.stillRebake lo cambia
-  // en marcha (un juego: 'near' sin sección, 'order' con ella)
+  // Con el objetivo quieto (STILL_UPDATES), cómo va lo que la ventana rehornea: false (por defecto), como andando; 'near',
+  // del objetivo hacia fuera en la fase cercana de la cola; 'order', del objetivo hacia fuera en la fase de lo demás (su
+  // prioridad, near.below de la cola más la distancia). Con una sección encendida, 'near' y también 'order' le quitan
+  // sitio y dejan huecos (en un juego, de 1 a 16 de ~370 cuadros: lo que lleva prioridad va delante de la sección cuando
+  // ella no la lleva). LiveWindow.stillRebake lo cambia en marcha: un juego, 'near' sin sección y false con ella
   stillRebake?: 'order' | 'near' | false;
   // Lo que se ve de la imagen (píxeles, ancho y alto, centrado en el objetivo como la cámara del juego): lo que turnTo
   // hornea antes del cambio. Sin él, la imagen entera
@@ -189,7 +189,7 @@ export class LiveWindow {
 
   constructor(opts: LiveWindowOptions) {
     this.o = { band: 32, ...opts };
-    this.stillRebake = opts.stillRebake ?? 'order';
+    this.stillRebake = opts.stillRebake ?? false;
     const mg = opts.margin ?? 2;
     this.m = typeof mg === 'number' ? { x: mg, n: mg, s: mg } : mg;
     if (opts.nx < 2 * this.m.x + 1 || opts.ny < this.m.n + this.m.s + 1) throw new Error(`LiveWindow: la ventana (${opts.nx} x ${opts.ny}) no cabe los márgenes (${JSON.stringify(this.m)}): hace falta ${2 * this.m.x + 1} x ${this.m.n + this.m.s + 1}`);
