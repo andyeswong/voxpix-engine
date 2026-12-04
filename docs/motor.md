@@ -779,6 +779,20 @@ compositor.frame(win.state, win.baked, opts);
   0 y su rehorneado cercano) y `win.ready(x, y, anillo)` para quitar la pantalla de carga.
 - Aún no: el agua por ventana.
 
+### Un mundo alto: lo que cuesta el aire de encima
+
+Un mundo de muchas capas (montañas, islas más adelante) es casi todo aire por encima de lo que hay. Lo que no cuesta
+nada por ese aire: los vóxeles (una losa de aire no guarda datos), recorrer lo expuesto para hornear (corta en lo más
+alto de las columnas), el cielo de cada píxel, el agua (2D) y la colisión. Lo que se ha quitado:
+
+- **Las cajas de lo cambiado de un trozo entero** (al cargarlo, al entrar o bordear al correr la ventana, al copiarlo
+  girado, al restaurar una instantánea, `touch`) llegan hasta lo más alto que hay en el almacén
+  (`StaticVoxels.contentTop()`), no hasta `zMax`. Antes cada trozo que entraba al andar se rehorneaba con toda la altura
+  del mundo, aire incluido. `contentTop` solo sube (al escribir; al vaciar o correr se queda), así que nunca se queda
+  corto. No vale lo más alto de cada trozo: el recuadro de un trozo pinta también lo que proyectan en sus filas los
+  trozos de delante, más altos, y la franja de arriba que la imagen recortaba llega vacía al correr hacia el norte
+  (`test/alto-aire.test.ts`: un mundo de 192 de alto con el terreno abajo, andando, queda como hecho de nuevo).
+
 ## Caminos por niveles
 
 `PathField` tiene un suelo por celda (el de arriba). Para bichos que entren en túneles, cuevas o pisos,

@@ -79,7 +79,13 @@ describe('trozo rápido desde bloques', () => {
     b.grid.stampRegion(generateRegion(SPEC, { x0: 0, y0: 0, z0: 0, width: 4, depth: 4, height: 8 }));
     const boxes = w.take().boxes;
     expect(boxes.length).toBe(4);                                              // 4 x 4 bloques de 8 = 2 x 2 trozos de 16
-    for (const bx of boxes) { expect(bx.z0).toBe(0); expect(bx.z1).toBe(63); expect(bx.x1 - bx.x0).toBe(15); }
+    // Cada caja, el trozo entero hasta lo más alto que había al escribirlo (cubre todo lo suyo), no hasta zMax (63): el
+    // aire de encima no se rehornea
+    for (const bx of boxes) {
+      let top = 0;
+      for (const [x, y, z] of b.st.solid.entries()) if (x >= bx.x0 && x <= bx.x1 && y >= bx.y0 && y <= bx.y1) top = Math.max(top, z);
+      expect(bx.z0).toBe(0); expect(bx.z1).toBeGreaterThanOrEqual(top); expect(bx.z1).toBeLessThan(63); expect(bx.x1 - bx.x0).toBe(15);
+    }
     const a = mk(16, 16), c = mk(16, 16);
     const odd = generateRegion(SPEC, { x0: 3, y0: 5, z0: 0, width: 5, depth: 3, height: 8 });
     applyRegion(odd, a.grid, [1, 1, 0]); c.grid.stampRegion(odd, [1, 1, 0]);

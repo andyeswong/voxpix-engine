@@ -226,6 +226,7 @@ export class StaticVoxels implements VoxelSource {
     this.dataVersions = new Uint32Array(this.cols * this.rows);
     this.worldVersions = new Uint32Array(this.cols * this.rows);
     this.height = new Int16Array(width * depth).fill(zMin);
+    this.topSeen = zMin;
     this.expo = new Array(this.cols * this.rows * this.nz).fill(null);
     this.expoOk = new Array(this.cols * this.rows * this.nz).fill(null);
     this.expoAt = new Float64Array(this.cols * this.rows * this.nz).fill(-1);
@@ -276,7 +277,7 @@ export class StaticVoxels implements VoxelSource {
     if (this.fgrid) this.fgrid.dirty[y * this.width + x] = 1;
     // Rejilla de alturas: subir es directo; si se vacía el de arriba del todo, se busca el siguiente hacia abajo
     const h = y * this.width + x;
-    if (value && z + 1 > this.height[h]!) this.height[h] = z + 1;
+    if (value && z + 1 > this.height[h]!) { this.height[h] = z + 1; if (z + 1 > this.topSeen) this.topSeen = z + 1; }
     else if (!value && z + 1 === this.height[h]) {
       let t = z - 1;
       while (t >= this.zMin && !this.get(x, y, t)) t--;
@@ -329,6 +330,15 @@ export class StaticVoxels implements VoxelSource {
     g(this.expoF as unknown as CopyArr, nz, null); g(this.expoFOk as unknown as CopyArr, nz, null); g(this.expoFAt, nz, -1);
   }
 
+  // Lo más alto que ha habido lleno en el almacén (la z del vóxel), o zMin si nada. Solo sube (al escribir; al vaciar o
+  // correr se queda): así nunca se queda corto. Las cajas de lo cambiado de un trozo entero (al cargarlo, al correr la
+  // ventana, al copiarlo girado, al restaurar) llegan hasta aquí y no hasta zMax: con un mundo alto, el aire de encima de
+  // todo lo que hay no se rehornea (era casi todo el recuadro de cada trozo). No vale lo más alto de cada trozo: el
+  // recuadro de un trozo pinta también lo que proyectan en sus filas los trozos de delante, más altos (y la franja de
+  // arriba que la imagen recortaba y llega vacía al correr hacia el norte)
+  private topSeen: number;
+  contentTop(): number { return Math.max(this.zMin, this.topSeen - 1); }
+
   // Cuántos trozos se ha corrido el contenido en total (shift y shiftJob): quien guarde algo por trozo lo corre igual
   shiftedChunks: [number, number] = [0, 0];
   // Lo que entra y el borde nuevo, tras correr (shift o shiftJob)
@@ -362,11 +372,12 @@ export class StaticVoxels implements VoxelSource {
       for (let cx = Math.max(ex1, ex0); cx < C; cx++) this.markShifted(cy * C + cx, false);
     }
   }
+  // Lo que entra y el borde nuevo: versión nueva y su caja, hasta lo más alto que hay en el almacén (contentTop)
   private markShifted(c: number, edge: boolean): void {
     const C = this.cols, cx = c % C, cy = (c - cx) / C, nz = this.nz, o = c * SEGS * 7, S = this.seg;
     this.versions[c] = ++this.clock; this.worldVersions[c] = this.clock;
     S[o] = this.clock; S[o + 1] = cx * CHUNK; S[o + 2] = cy * CHUNK; S[o + 3] = this.zMin;
-    S[o + 4] = Math.min(this.width, (cx + 1) * CHUNK) - 1; S[o + 5] = Math.min(this.depth, (cy + 1) * CHUNK) - 1; S[o + 6] = this.zMax;
+    S[o + 4] = Math.min(this.width, (cx + 1) * CHUNK) - 1; S[o + 5] = Math.min(this.depth, (cy + 1) * CHUNK) - 1; S[o + 6] = this.contentTop();
     this.segN[c] = 1;
     if (edge) { this.expoAt.fill(-1, c * nz, c * nz + nz); this.expoFAt.fill(-1, c * nz, c * nz + nz); }
   }
@@ -506,13 +517,15 @@ export class StaticVoxels implements VoxelSource {
       if (tops) h = tops[((y & 15) << 4) | (x & 15)]!;
       else { let t = this.zMax; while (t >= this.zMin && !this.get(x, y, t)) t--; h = t >= this.zMin ? t + 1 : this.zMin; }
       this.height[y * this.width + x] = h;
+      if (h > this.topSeen) this.topSeen = h;
       if (this.fgrid) this.fgrid.dirty[y * this.width + x] = 1;
     }
     this.versions[c] = this.dataVersions[c] = ++this.clock;
     if (!this.viewWrites) this.worldVersions[c] = this.clock;
-    this.note(c, x0, y0, this.zMin); this.note(c, x1, y1, this.zMax);
+    const top = this.contentTop();
+    this.note(c, x0, y0, this.zMin); this.note(c, x1, y1, top);
     const watchers = this.feed?.list;
-    if (watchers) for (const w of watchers) { w.voxel(c, x0, y0, this.zMin, this.loadWrites); w.voxel(c, x1, y1, this.zMax, this.loadWrites); }
+    if (watchers) for (const w of watchers) { w.voxel(c, x0, y0, this.zMin, this.loadWrites); w.voxel(c, x1, y1, top, this.loadWrites); }
   }
 
   // Apunta el vóxel (x, y, z) del trozo c, que acaba de cambiar con la versión this.clock, en su tramo abierto
@@ -642,7 +655,7 @@ export class StaticVoxels implements VoxelSource {
       this.worldVersions[c] = ch.version;
       this.dataVersions[c] = ch.version;
       this.alloc[c] = ch.data ? 1 : 0;
-      // Lo cambiado en el trozo pasa a ser el trozo entero (no se sabe qué vóxeles eran)
+      // Lo cambiado en el trozo pasa a ser el trozo entero (no se sabe qué vóxeles eran), hasta lo más alto (al final)
       const cx = c % this.cols, cy = Math.floor(c / this.cols), o = c * SEGS * 7;
       this.segN[c] = ch.version > 0 ? 1 : 0;
       this.seg.set([ch.version, cx * CHUNK, cy * CHUNK, this.zMin, Math.min(this.width, (cx + 1) * CHUNK) - 1, Math.min(this.depth, (cy + 1) * CHUNK) - 1, this.zMax], o);
@@ -662,7 +675,8 @@ export class StaticVoxels implements VoxelSource {
       }
     });
     this.height.fill(this.zMin);
-    for (const [x, y, z] of this.entries()) { const h = y * this.width + x; if (z + 1 > this.height[h]!) this.height[h] = z + 1; }
+    for (const [x, y, z] of this.entries()) { const h = y * this.width + x; if (z + 1 > this.height[h]!) this.height[h] = z + 1; if (z + 1 > this.topSeen) this.topSeen = z + 1; }
+    for (let c = 0; c < cs.length; c++) if (this.segN[c]) this.seg[c * SEGS * 7 + 6] = this.contentTop();
     this.fgrid = null;
   }
 
@@ -714,17 +728,17 @@ export class StaticVoxels implements VoxelSource {
     for (let y = Y; y < Math.min(this.depth, Y + CHUNK); y++) this.height.fill(this.zMin, y * this.width + X, y * this.width + Math.min(this.width, X + CHUNK));
     this.versions[dc] = this.worldVersions[dc] = this.dataVersions[dc] = ++this.clock;
     this.segN[dc] = 1;
-    this.seg.set([this.clock, X, Y, this.zMin, Math.min(this.width, X + CHUNK) - 1, Math.min(this.depth, Y + CHUNK) - 1, this.zMax], dc * SEGS * 7);
+    this.seg.set([this.clock, X, Y, this.zMin, Math.min(this.width, X + CHUNK) - 1, Math.min(this.depth, Y + CHUNK) - 1, this.contentTop()], dc * SEGS * 7);
   }
 
-  // Marca el trozo c como cambiado entero para quien hornea (su versión y su caja: el trozo entero, con toda la altura)
+  // Marca el trozo c como cambiado entero para quien hornea (su versión y su caja: el trozo entero, hasta lo más alto que tiene)
   // sin tocar un vóxel ni la versión del mundo (worldChangedSince). LiveWindow.turnTo: lo que queda por hornear de una
   // vista nueva fuera de lo visible lo rehace después el rehorneado de siempre
   touch(c: number): void {
     const X = (c % this.cols) * CHUNK, Y = Math.floor(c / this.cols) * CHUNK;
     this.versions[c] = ++this.clock;
     this.segN[c] = 1;
-    this.seg.set([this.clock, X, Y, this.zMin, Math.min(this.width, X + CHUNK) - 1, Math.min(this.depth, Y + CHUNK) - 1, this.zMax], c * SEGS * 7);
+    this.seg.set([this.clock, X, Y, this.zMin, Math.min(this.width, X + CHUNK) - 1, Math.min(this.depth, Y + CHUNK) - 1, this.contentTop()], c * SEGS * 7);
   }
 
   // Después de copiar las losas del trozo c: la altura de sus columnas (lo más alto lleno), y, si tiene algo, su versión
@@ -748,12 +762,13 @@ export class StaticVoxels implements VoxelSource {
         }
       }
       this.height[(Y + ly) * this.width + X + lx] = h;
+      if (h > this.topSeen) this.topSeen = h;
     }
     this.alloc[c] = 1;
     this.versions[c] = this.worldVersions[c] = this.dataVersions[c] = ++this.clock;
     const o = c * SEGS * 7;
     this.segN[c] = 1;
-    this.seg.set([this.clock, X, Y, this.zMin, Math.min(this.width, X + CHUNK) - 1, Math.min(this.depth, Y + CHUNK) - 1, this.zMax], o);
+    this.seg.set([this.clock, X, Y, this.zMin, Math.min(this.width, X + CHUNK) - 1, Math.min(this.depth, Y + CHUNK) - 1, this.contentTop()], o);
   }
 
   // ---- los materiales (materials.ts): lo que no es fondo (bed) no cuenta para el agua, y lo que no bloquea (blocks)

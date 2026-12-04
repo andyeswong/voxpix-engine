@@ -35,9 +35,9 @@ describe('correr: lo que entra y el borde nuevo', () => {
       const got: Array<[number, boolean]> = [];
       const marked = [...p.versions.keys()].filter((c) => p.versions[c]! > clock0).sort((a, b) => p.versions[a]! - p.versions[b]!);
       for (const c of marked) {
-        // (la caja: el trozo entero, y solo ella)
+        // (la caja: el trozo entero hasta lo más alto que hay (z 2), no hasta zMax (31): el aire de encima no se rehornea)
         const o = c * (p.seg.length / (C * R)), cx = c % C, cy = (c - cx) / C;
-        expect([dcx, dcy, c, p.segN[c], [...p.seg.subarray(o + 1, o + 7)]]).toEqual([dcx, dcy, c, 1, [cx * CHUNK, cy * CHUNK, 0, cx * CHUNK + CHUNK - 1, cy * CHUNK + CHUNK - 1, 31]]);
+        expect([dcx, dcy, c, p.segN[c], [...p.seg.subarray(o + 1, o + 7)]]).toEqual([dcx, dcy, c, 1, [cx * CHUNK, cy * CHUNK, 0, cx * CHUNK + CHUNK - 1, cy * CHUNK + CHUNK - 1, 2]]);
         let stamped = false;
         for (let k = 0; k < p.nz; k++) if (p.expoAt[c * p.nz + k] !== -1) stamped = true;
         got.push([c, !stamped && !!expected(C, R, dcx, dcy).find(([e, b]) => e === c && b)]);
