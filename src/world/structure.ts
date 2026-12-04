@@ -45,7 +45,14 @@ export interface AddStructureOptions {
   light?: false | PieceLightOptions;
 }
 
-export interface PieceLightOptions { kind?: SourceKind; radius?: number; intensity?: number; color?: string | readonly [number, number, number] }
+export interface PieceLightOptions {
+  kind?: SourceKind; radius?: number; intensity?: number; color?: string | readonly [number, number, number];
+  // 'structure': UNA luz por estructura (por giro), desde el centro de todos sus vóxeles emisivos, en vez de una por pieza
+  // que los tiene (lo de por defecto, 'piece'). Las luces fijas se suman sin tope: unas ventanas partidas en varias celdas
+  // y un hogar juntos quemaban el interior a blanco. Va en la pieza cuya celda tiene ese centro o, si la celda está vacía
+  // (el hueco de una casa), en la más cercana a él, con su punto fuera de su celda
+  per?: 'piece' | 'structure';
+}
 
 // La luz que emite una pieza: el centro de sus vóxeles de rampa emisiva (en vóxeles del bloque, con el medio de la celda)
 // y su color medio, con el canal más alto a 1 (el tono; la fuerza la da intensity), o el de o.color. null si no tiene
@@ -137,14 +144,32 @@ export function addStructure(set: BlockSet, name: string, model: Model | ModelFi
       l.push([x % N, y % N, z % N, v]);
     }
     const pieces: StructurePiece[] = [];
-    for (const k of [...byCell.keys()].sort((a, b) => {
+    const keys = [...byCell.keys()].sort((a, b) => {
       const pa = a.split(',').map(Number), pb = b.split(',').map(Number);
       return pa[2]! - pb[2]! || pa[1]! - pb[1]! || pa[0]! - pb[0]!;
-    })) {
+    });
+    // (una luz por estructura: la de todos sus vóxeles, y la celda que la lleva)
+    let whole: { light: NonNullable<BlockProps['emits']>; host: string } | null = null;
+    if (opts.light && opts.light.per === 'structure' && !opts.props?.emits) {
+      const l = pieceLight(vs, set.palette, opts.light);
+      if (l) {
+        const [ax, ay, az] = l.at!, own = `${Math.floor(ax / N)},${Math.floor(ay / N)},${Math.floor(az / N)}`;
+        let host = own, best = Infinity;
+        if (!byCell.has(own)) for (const k of keys) {
+          const [i, j, kz] = k.split(',').map(Number) as [number, number, number];
+          const d = Math.hypot((i + 0.5) * N - ax, (j + 0.5) * N - ay, (kz + 0.5) * N - az);
+          if (d < best) { best = d; host = k; }
+        }
+        whole = { light: l, host };
+      }
+    }
+    for (const k of keys) {
       const cell = k.split(',').map(Number) as [number, number, number];
       const id = `${name}@${cell.join(',')}${yaw ? `@${yaw}` : ''}`;
       const vs = byCell.get(k)!;
-      const emits = opts.props?.emits ?? (opts.light === false ? null : pieceLight(vs, set.palette, opts.light || {}));
+      const emits = opts.props?.emits ?? (opts.light === false ? null
+        : whole ? (k === whole.host ? { ...whole.light, at: [whole.light.at![0] - cell[0] * N, whole.light.at![1] - cell[1] * N, whole.light.at![2] - cell[2] * N] as const } : null)
+        : opts.light?.per === 'structure' ? null : pieceLight(vs, set.palette, opts.light || {}));
       const type = set.add(id, vs, { ...(opts.props ?? {}), ...(emits ? { emits } : {}) });
       pieces.push({ cell, id, type });
     }

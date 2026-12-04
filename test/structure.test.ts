@@ -190,4 +190,36 @@ describe('estructuras', () => {
     expect(n).toBe(2);
     expect([lights[0]!.x, lights[0]!.y, lights[0]!.z]).toEqual([cx / n, cy / n, cz / n]);
   });
+
+  // Luces en dos celdas, a los dos lados de la puerta: su centro cae en la celda de la puerta, que está vacía
+  const twoLit = (): Model => {
+    const m = litHouse();
+    m.set(5, -5, 2, material(3, 1)); m.set(5, -4, 2, material(3, 1));             // otras dos en la pared de x 5
+    return m;
+  };
+  it("light per 'structure': una sola luz, desde el centro de todos los vóxeles emisivos (en la pieza más cercana si su celda está vacía)", () => {
+    const w = litWorld(), s = addStructure(w.set, 'casa', twoLit());
+    expect(s.layouts[0]!.pieces.filter((p) => w.set.get(p.type).props.emits).length).toBe(2);
+    const w2 = litWorld(), s2 = addStructure(w2.set, 'casa', twoLit(), { light: { per: 'structure', color: '#ffa040', intensity: 0.5 } });
+    const lit = s2.layouts[0]!.pieces.filter((p) => w2.set.get(p.type).props.emits);
+    expect(lit.length).toBe(1);
+    const e = w2.set.get(lit[0]!.type).props.emits!;
+    // (el centro, en la estructura: x (0,5 + 11,5) / 2, y (1,5 + 2,5) / 2, z 2,5; en la celda de la pieza que la lleva)
+    const at = [e.at![0] + lit[0]!.cell[0] * N, e.at![1] + lit[0]!.cell[1] * N, e.at![2] + lit[0]!.cell[2] * N];
+    expect(at).toEqual([6, 2, 2.5]);
+    expect(lit[0]!.cell).not.toEqual([1, 0, 0]);                                 // la de la puerta, vacía
+    expect(e).toMatchObject({ intensity: 0.5, color: [1, 0xa0 / 0xff, 0x40 / 0xff] });
+  });
+
+  for (const yaw of [0, 90, 180, 270] as Yaw[]) it(`light per 'structure', giro ${yaw}: puesta en la rejilla, una luz en el centro de sus vóxeles de luz en el mundo`, () => {
+    const w = litWorld();
+    const s = addStructure(w.set, 'casa', twoLit(), { light: { per: 'structure' } });
+    placeStructure(w.grid, s, [2, 1, 1], yaw);
+    const lights = [...w.st.lights];
+    expect(lights.length).toBe(1);
+    let n = 0, cx = 0, cy = 0, cz = 0;
+    for (const [x, y, z, v] of w.st.solid.entries()) if (LPAL.ramps[(v - 1) >> 4]!.emissive) { n++; cx += x + 0.5; cy += y + 0.5; cz += z + 0.5; }
+    expect(n).toBe(4);
+    expect([lights[0]!.x, lights[0]!.y, lights[0]!.z]).toEqual([cx / n, cy / n, cz / n]);
+  });
 });

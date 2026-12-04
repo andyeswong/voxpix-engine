@@ -388,6 +388,10 @@ const rule = { on: 'hierba', density: 0.002, spacing: 12, structure: structureCe
   defecto `'lamp'`); `color` elige el de la luz en vez del medio de los vóxeles (`'#rrggbb'`, con el canal más alto a 1
   como el medio, o `[r, g, b]` tal cual), para cuando el brillo de los vóxeles no es el color que debe dar la luz.
   `light: false` la quita y un `emits` en `props` manda (`pieceLight`). Una ventana que cae en dos celdas son dos luces.
+  `light: { per: 'structure' }` da UNA luz por estructura, desde el centro de todos sus vóxeles emisivos, en la pieza
+  cuya celda tiene ese centro o, si está vacía (el hueco de una casa), en la más cercana. Las luces fijas se suman sin
+  tope (por encima de 1, lo que sobra es un resplandor hacia blanco, `layersOf`): varias ventanas y un hogar juntos
+  quemaban el interior.
 - La estructura (`Structure`) guarda por giro su tamaño en celdas, sus piezas y `door`: la celda de abajo de la cara
   de delante (la de y mínima del modelo sin girar) que está vacía entre dos piezas, girada con la estructura; null si
   no hay. Sirve para alinear la puerta con un camino sin mirar el modelo.
