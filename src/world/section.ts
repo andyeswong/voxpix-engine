@@ -860,8 +860,9 @@ export class SectionPainter {
 
   // Las filas de la capa ancha con el corte de ahora (sectionRows), guardadas mientras no cambien el corte ni lo más alto
   private rowsMemo: { cut: SectionCut | null; top: number; rows: [number, number] } | null = null;
+  private rowsTop(): number { return this.cut?.window ? this.b.source.zMax : this.b.source.contentTop(); }
   private currentRows(): [number, number] {
-    const top = this.b.source.contentTop(), m = this.rowsMemo;
+    const top = this.rowsTop(), m = this.rowsMemo;
     if (m && m.cut === this.cut && m.top === top) return m.rows;
     const rows = sectionRows(this.b, { ...this.cut!, x0: -1e9, x1: 1e9, window: null }, top);
     this.rowsMemo = { cut: this.cut, top, rows };
@@ -1107,7 +1108,9 @@ export class SectionPainter {
   private paintStep(i: number): void {
     const c = this.cut!, b = this.b;
     const wide: SectionCut = { ...c, x0: -1e9, x1: 1e9, window: null };
-    const [fy0, fy1] = sectionRows(b, wide);
+    // (las filas: desde lo más alto que hay; con ventana, desde zMax, como siempre: su borde se dibuja dentro del recuadro de
+    // la capa, y unas filas que siguieran a la ventana dejarían viejas todas las franjas cada vez que se mueve)
+    const [fy0, fy1] = sectionRows(b, wide, this.rowsTop());
     let p = this.pending.get(i);
     if (p && (!this.unchangedSince(i, p.serial) || p.fy0 !== fy0 || p.fy1 !== fy1)) p = undefined;
     if (!p) {
