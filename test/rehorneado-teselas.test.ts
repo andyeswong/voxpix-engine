@@ -1,7 +1,7 @@
-// Un rehorneado grande (tras un giro, todo lo de la ventana cambiado) sale partido por una rejilla de la imagen
-// (RebakeShape.tile, por defecto REBAKE_TILE), sin recuadros que se pisen, y, con near, del centro hacia fuera: el recuadro
-// del centro de la pantalla se publica antes que los de los bordes. Antes salía como UN recuadro de la ventana entera, que
-// la cola pintaba en ~13 s con el velo de carga tapando toda su zona hasta acabar. Lo pintado es lo mismo que sin rejilla
+// Un rehorneado grande (tras un giro, todo lo de la ventana cambiado) sale partido en columnas de la imagen
+// (RebakeShape.tile, por defecto REBAKE_TILE), sin recuadros que se pisen, y, con near, del centro hacia fuera. Antes salía
+// como UN recuadro de la ventana entera, que la cola pintaba en ~13 s con el velo de carga tapando toda su zona hasta
+// acabar. Lo pintado es lo mismo que sin columnas
 import { describe, it, expect } from 'vitest';
 import { material, type Palette } from '../src/core';
 import { StaticVoxels, WorldState } from '../src/world/state';
@@ -40,7 +40,8 @@ function run(tile?: number, only?: (cx: number, cy: number) => boolean): { b: Ba
   // Empieza muy atrás: desde 0, tras miles de cuadros alcanzaba al reloj de verdad y lo que cabía por llamada dependía de
   // la máquina. Determinista)
   let t = -1e12;
-  const budget = new FrameBudget(2, () => (t += 0.4), { ms: 2, below: 64 });
+  // (las fases como en un juego: 3 ms lo demás, 8 ms lo cercano)
+  const budget = new FrameBudget(3, () => (t += 0.4), { ms: 8, below: 64 });
   for (const j of jobs) budget.push(j);
   const at: Array<{ frame: number; x0: number; y0: number; x1: number; y1: number }> = [];
   let seen = b.published.serial;
@@ -74,19 +75,22 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
     // llegaba hasta lo alto y se pintaba de 2,5 a 3,8 veces la ventana)
     expect(overlap).toBe(1);
     const centre = firstAt(b, at, W / 2, D / 2);
-    for (const [x, y] of [[8, 8], [W - 8, 8], [8, D - 8], [W - 8, D - 8]] as const) expect(centre, `${x},${y}`).toBeLessThan(firstAt(b, at, x, y));
+    // (no detrás de ninguna esquina: con esta cola, que da una unidad por llamada, columnas del mismo tamaño acaban a la
+    // vez; el orden del objetivo hacia fuera lo prueba el giro, abajo)
+    const corners = [[8, 8], [W - 8, 8], [8, D - 8], [W - 8, D - 8]].map(([x, y]) => firstAt(b, at, x!, y!));
+    for (const c of corners) expect(centre).toBeLessThanOrEqual(c);
     // Sin teselas (tile 0): un solo recuadro de todo, como antes; la misma imagen
     const one = run(0);
     expect(one.rects).toBe(1);
     let differ = 0;
     for (let i = 0; i < b.rgba.length; i++) if (b.rgba[i] !== one.b.rgba[i]) differ++;
-    // (y el cielo, la cara y el pick de cada píxel: el cielo de cada celda llega al borde de lo cambiado, no más)
+    // (y el cielo, la cara y el pick de cada píxel: el cielo de cada columna llega al borde de lo cambiado, no más)
     for (let i = 0; i < b.width * b.height; i++) if (b.sky![i] !== one.b.sky![i] || b.face[i] !== one.b.face[i] || !(b.pick[i] === one.b.pick[i] || (Number.isNaN(b.pick[i]!) && Number.isNaN(one.b.pick[i]!)))) differ++;
     expect(differ).toBe(0);
     // Solo un bloque del centro (con borde dentro de la imagen: el cielo de alrededor de lo cambiado, también)
     const mid = (cx: number, cy: number) => cx >= 4 && cx < 12 && cy >= 4 && cy < 12;
     const part = run(undefined, mid), whole = run(0, mid);
-    expect(part.rects).toBeGreaterThan(4);
+    expect(part.rects).toBeGreaterThan(1);
     let d2 = 0;
     for (let i = 0; i < part.b.width * part.b.height; i++) if (part.b.sky![i] !== whole.b.sky![i] || part.b.rgba[i * 4] !== whole.b.rgba[i * 4]) d2++;
     expect(d2).toBe(0);
@@ -115,7 +119,7 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
       seen = b.published.serial;
     }
     expect(win.quarter).toBe(1);
-    expect(at.length).toBeGreaterThan(4);
+    expect(at.length).toBeGreaterThan(2);
     // El objetivo en la imagen girada, y las esquinas de la imagen
     const vs = b!.source, [lx, ly] = win.toLocal(x, y), [vx, vy] = win.view.camera.pointToView(lx, ly);
     const first = (px: number, py: number) => Math.min(...at.filter((r) => px >= r.x0 && px <= r.x1 && py >= r.y0 && py <= r.y1).map((r) => r.frame));
@@ -151,11 +155,10 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
   const liveWin = (extra: { rebakeNear?: 'always' | 'turn' } = {}) => new LiveWindow({ blocks, spec, nx: 5, ny: 5, chunk: 4, center: [0, 0] as Trozo, margin: 1, bake: { incline: 0.5, sky: true, outline: 'both' }, viewport: [64, 40], ...extra });
   type Pushed = { key: string; priority?: number; run(d: number): boolean };
 
-  it('al andar, la ventana encola lo que rehornea del objetivo hacia fuera y sin prioridad (en la fase de lo demás, como sin near)', () => {
+  it('al andar, la ventana encola lo que rehornea del objetivo hacia fuera y sin prioridad (en la fase de lo demás, como sin near); al pararse, con la suya', () => {
     const win = liveWin();
     const budget = new FrameBudget(1e6);
-    let x = TV / 2;
-    const y = TV / 2;
+    let x = TV / 2, y = TV / 2;
     for (let k = 0; k < 4000 && (win.busy || budget.pending); k++) { win.update(x, y, budget); budget.run(); }
     // Lo encolado en cada update: el orden, la prioridad y la distancia de cada recuadro al objetivo en la imagen
     const calls: Array<Array<{ pri?: number; d: number }>> = [];
@@ -170,7 +173,8 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
       budget.push(j as never);
     } };
     const up = () => { call = []; win.update(x, y, spy); if (call.length) calls.push(call); };
-    for (let s = 0; s < 24; s++) { x += TV / 8; up(); budget.run(); up(); budget.run(); }
+    // (en diagonal: entran a la vez una franja al este y otra al norte, dos recuadros a distinta distancia)
+    for (let s = 0; s < 24; s++) { x += TV / 8; y += TV / 8; up(); budget.run(); }
     const all = calls.flat();
     expect(all.length).toBeGreaterThan(4);
     // Sin prioridad: la cola los deja detrás de lo que la lleva (la sección, lo cercano del juego)
@@ -180,5 +184,14 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
     for (const c of calls) for (let i = 0; i < c.length; i++) for (let k = i + 1; k < c.length; k++) if (Math.abs(c[i]!.d - c[k]!.d) > 16) { pairs++; if (c[i]!.d > c[k]!.d) wrong++; }
     expect(pairs).toBeGreaterThan(0);
     expect(wrong).toBe(0);
+    // Parado: lo encolado andando que no acabó vuelve a la cola con su prioridad (su distancia: la fase cercana)
+    x += TV / 8; y += TV / 8; up();                                             // un paso más, sin correr la cola
+    const left = budget.pending;
+    calls.length = 0;
+    up();                                                                       // quieto
+    const stop = calls.flat();
+    expect(left).toBeGreaterThan(0);
+    expect(stop.length).toBeGreaterThan(0);
+    expect(stop.every((g) => g.pri !== undefined)).toBe(true);
   });
 });

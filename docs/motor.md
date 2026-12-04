@@ -142,28 +142,29 @@ contorno). Las sombras de las luces fijas leen los vóxeles directamente: `baked
 Debajo está `rebakeJobs(baked, trozos, luces, cajas?)`, para quien lleve sus propios trozos cambiados (sin cajas,
 cada trozo entero).
 
-- Lo cambiado sale en recuadros cortados por una rejilla de la imagen de celdas de `shape.tile` trozos de lado
-  (`shape.tile * 16` píxeles; por defecto `REBAKE_TILE`, 4; 0, sin rejilla). Un grupo de trozos que cabe en una celda va
-  entero; uno más grande que una celda en un solo eje (la columna que entra al andar) se corta solo en ese eje; los más
-  grandes en los dos van todos a la misma rejilla, una celda por recuadro con los trozos que se ven en ella como plan. Con
-  `near` (el jugador) la cola los pinta del centro hacia fuera, los de la pantalla en su fase cercana. Antes, tras un giro,
-  todo lo cambiado salía como UN recuadro de la ventana entera (`merge` junta columnas seguidas), que la cola pintaba en
-  ~13 s con el velo de carga tapando toda su zona (`test/rehorneado-teselas.test.ts`). Lo pintado es lo mismo, cielo
-  incluido, y los recuadros y los cielos cubren los mismos píxeles que sin rejilla, sin pisarse:
-  - Partir por trozos en vez de en la imagen no vale: el recuadro de un grupo de trozos llega hasta lo alto que
-    proyectan, los vecinos se pisan y lo pisado se pinta varias veces (de 2,5 a 3,8 veces la ventana con 4).
-  - El cielo de cada celda es la celda, y el alcance del cielo (`SKY_REACH`) solo por los lados que no siguen en otra
-    celda: el de su plan entero se pisaba con el de las vecinas (2,6 veces).
-  - Cada trozo que se escribe vuelve a pedir sus celdas con la misma clave y otros trozos: el recuadro o el cielo
-    sustituido pasa sus planes al que lo sustituye (si no, su ficha de `pendingPlans` quedaba huérfana, y el velo y
-    `LiveWindow.ready` esperaban para siempre).
-- La ventana viva rehornea lo cambiado del giro que se ve con `near` (el objetivo): al andar, al pararse y tras un
-  giro, del objetivo hacia fuera. En la carga y tras un giro, en la fase cercana de la cola; al andar y al pararse, sin
-  prioridad (en la fase de lo demás, como sin `near`) pero encolado del objetivo hacia fuera: con su distancia como
-  prioridad se ponía delante de la sección (prioridad 0) y, sin un horno en un worker, se pintaba en el principal (a 6x,
-  el doble de cuadros de más de 25 ms). `rebakeNear: 'turn'` lo deja como antes de esto (solo en la carga del principio y
-  tras un giro, hasta que acaba su rehorneado). `near` solo ordena la cola: con un horno en un worker (`BakeWorker`),
-  lo que se pinta fuera lo decide su opción `near`, no esta.
+- Lo cambiado sale en recuadros cortados en columnas de la imagen de `shape.tile` trozos de ancho (`shape.tile * 16`
+  píxeles; por defecto `REBAKE_TILE`, 4; 0, sin cortar), de todo el alto de lo cambiado. Un grupo de trozos que cabe en
+  el ancho de una columna va entero; los más anchos van todos a las mismas columnas, cada una con los trozos que se ven
+  en ella como plan. Con `near` (el jugador) la cola las pinta del centro hacia fuera. Antes, tras un giro, todo lo
+  cambiado salía como UN recuadro de la ventana entera (`merge` junta columnas seguidas), que la cola pintaba en ~13 s con
+  el velo de carga tapando toda su zona (`test/rehorneado-teselas.test.ts`). Lo pintado es lo mismo, cielo incluido, y
+  los recuadros y los cielos cubren los mismos píxeles que sin cortar, sin pisarse:
+  - Por trozos en vez de en la imagen no vale: el recuadro de un grupo de trozos llega hasta lo alto que proyectan, los
+    vecinos se pisan y lo pisado se pinta varias veces (de 2,5 a 3,8 veces la ventana con 4).
+  - Solo en x: con celdas también en y, cada franja de la sección la tocaban varios recuadros publicados en cuadros
+    distintos, y cada uno la dejaba vieja otra vez (huecos bajo tierra tras cada corrimiento); y eran muchos más
+    recuadros, cada uno con su coste fijo.
+  - El cielo de cada columna es la columna, y el alcance del cielo (`SKY_REACH`) arriba, abajo y por los lados que no
+    siguen en otra columna.
+  - Cada trozo que se escribe vuelve a pedir sus columnas con la misma clave y otros trozos: lo sustituido deja su ficha
+    de `pendingPlans` (si no, el velo y `LiveWindow.ready` esperaban para siempre) y sus planes van a
+    `Baked.supersededPlans`, que el siguiente corrimiento vuelve a marcar (sin eso, con un corte a medias, una columna de
+    la costura se quedaba con lo de antes).
+- La ventana viva rehornea lo cambiado del giro que se ve con `near` (el objetivo), del objetivo hacia fuera. En la carga,
+  tras un giro y con el objetivo quieto, en la fase cercana de la cola; al andar, sin prioridad (en la fase de lo demás,
+  como sin `near`) pero encolado del objetivo hacia fuera: con su distancia como prioridad se ponía delante de la sección
+  y, sin un horno en un worker, se pintaba en el principal. Al pararse, lo encolado andando que no acabó sube a la fase
+  cercana con su prioridad. `rebakeNear: 'turn'` lo deja solo para la carga y los giros.
 
 - Las luces fijas que alcanzan lo cambiado no se rehacen enteras: sobre sus mismos pesos (en un objeto nuevo, para que
   la GPU sepa que cambiaron) se recalculan solo los píxeles donde cambió el vóxel o la cara que se ve, los de vóxeles
