@@ -280,10 +280,16 @@ function cutSky(b: Baked, X0: number, X1: number, Y0: number, Y1: number, zMin: 
 
 // rows (opcional): solo esas filas de la imagen (y0..y1) del recuadro (se pinta con una fila de margen a cada lado y solo
 // se recorre lo que puede caer en ellas): así una unidad se pinta por bandas de filas, en pasos más cortos
-export function sectionRows(b: Baked, cut: SectionCut): [number, number] {
+// top: lo más alto que puede caer en la capa (por defecto lo más alto que hay, contentTop, no zMax: en un mundo alto el
+// aire de encima no cae en la capa)
+export function sectionRows(b: Baked, cut: SectionCut, top = b.source.contentTop()): [number, number] {
   const s = b.source, a = b.options.oblique?.y ?? 1, O = b.options.originY;
   const Y0 = Math.max(0, cut.y0), Y1 = Math.min(s.depth - 1, cut.y1);
-  return [Math.max(0, Math.floor(O - a * (Y1 + 1) - (s.zMax + 1)) - 1), Math.min(b.height - 1, Math.ceil(O - a * Y0 - cut.zMin) + 1)];
+  let fy0 = Math.max(0, Math.floor(O - a * (Y1 + 1) - (top + 1)) - 1);
+  // (con ventana, el recuadro llega a su fila de arriba: su borde se dibuja dentro del recuadro de la capa, también donde
+  // no hay nada, y con borde o sin él es el mismo recuadro)
+  if (cut.window) fy0 = Math.max(0, Math.min(fy0, cut.window.y0));
+  return [fy0, Math.min(b.height - 1, Math.ceil(O - a * Y0 - cut.zMin) + 1)];
 }
 
 export function sectionLayer(b: Baked, cut: SectionCut, cols?: { x0: number; x1: number }, rows?: { y0: number; y1: number }): SectionLayer | null {
@@ -291,11 +297,11 @@ export function sectionLayer(b: Baked, cut: SectionCut, cols?: { x0: number; x1:
   const depthBack = cut.depth ?? 32;
   const X0 = Math.max(0, cut.x0), X1 = Math.min(s.width - 1, cut.x1), Y0 = Math.max(0, cut.y0), Y1 = Math.min(s.depth - 1, cut.y1);
   if (X0 > X1 || Y0 > Y1) return null;
-  const zMin = cut.zMin, top = s.zMax;
+  const zMin = cut.zMin, top = s.contentTop();
   const inBox = (x: number, y: number, z: number) => x >= X0 && x <= X1 && y >= Y0 && y <= Y1 && z >= zMin;
   // El recuadro: donde cae la caja (lo que se sustituye solo puede estar ahí), con 1 de margen; o las columnas pedidas
   const rx = Math.max(0, cols ? Math.floor(ox + cols.x0) : Math.floor(ox + X0) - 1), rx1 = Math.min(b.width - 1, cols ? Math.ceil(ox + cols.x1) : Math.ceil(ox + X1 + 1) + 1);
-  const fy0 = Math.max(0, Math.floor(O - a * (Y1 + 1) - (top + 1)) - 1), fy1 = Math.min(b.height - 1, Math.ceil(O - a * Y0 - zMin) + 1);
+  const [fy0, fy1] = sectionRows(b, cut, top);
   // (con rows: la banda pedida y una fila de margen a cada lado, dentro del recuadro entero)
   const oy0 = rows ? Math.max(fy0, rows.y0) : fy0, oy1 = rows ? Math.min(fy1, rows.y1) : fy1;
   const ry = Math.max(fy0, oy0 - 1), ry1 = Math.min(fy1, oy1 + 1);
@@ -852,11 +858,26 @@ export class SectionPainter {
     this.cut = { ...c, x0: c.x0 - DX, x1: c.x1 - DX };
   }
 
+  // Las filas de la capa ancha con el corte de ahora (sectionRows), guardadas mientras no cambien el corte ni lo más alto
+  private rowsMemo: { cut: SectionCut | null; top: number; rows: [number, number] } | null = null;
+  private currentRows(): [number, number] {
+    const top = this.b.source.contentTop(), m = this.rowsMemo;
+    if (m && m.cut === this.cut && m.top === top) return m.rows;
+    const rows = sectionRows(this.b, { ...this.cut!, x0: -1e9, x1: 1e9, window: null }, top);
+    this.rowsMemo = { cut: this.cut, top, rows };
+    return rows;
+  }
+
   // ¿La franja i está pintada y al día con la imagen?
   private fresh(i: number): boolean {
     const st = this.strips.get(i);
     if (!st) return false;
     if (this.frozen) return true;
+    // (las filas salen de lo más alto que hay, que sube al construir más arriba: una franja de filas de antes ya no vale)
+    if (this.cut) {
+      const [fy0, fy1] = this.currentRows();
+      if (st.rows[0] !== fy0 || st.rows[1] !== fy1) return false;
+    }
     const pub = this.b.published;
     if (pub.serial === st.serial) return true;
     // (lo publicado desde entonces: lo que se guarda y, de lo olvidado, lo que une cada tanda; null, ya no se sabe)
@@ -1098,7 +1119,10 @@ export class SectionPainter {
       p = { serial: b.published.serial, clock: b.source.clock, snap, next: fy0, fy0, fy1, parts: [] }; this.pending.set(i, p);
     }
     // Con una columna de margen a cada lado (el contorno, el borde y la costura miran a los vecinos); se copian sus UNIT
-    const y1 = Math.min(fy1, p.next + BAND - 1);
+    // (las bandas, en la misma rejilla de BAND filas que si la capa empezara en zMax: con lo más alto que hay la capa empieza
+    // más abajo y se salta las bandas de aire, pero sus cortes caen donde siempre)
+    const base = sectionRows(b, wide, b.source.zMax)[0];
+    const y1 = Math.min(fy1, base + (Math.floor((p.next - base) / BAND) + 1) * BAND - 1);
     p.parts.push(sectionLayer(b, wide, { x0: i * UNIT - 1, x1: i * UNIT + UNIT }, { y0: p.next, y1 }));
     p.next = y1 + 1;
     if (p.next <= fy1) return;

@@ -792,6 +792,11 @@ alto de las columnas), el cielo de cada píxel, el agua (2D) y la colisión. Lo 
   corto. No vale lo más alto de cada trozo: el recuadro de un trozo pinta también lo que proyectan en sus filas los
   trozos de delante, más altos, y la franja de arriba que la imagen recortaba llega vacía al correr hacia el norte
   (`test/alto-aire.test.ts`: un mundo de 192 de alto con el terreno abajo, andando, queda como hecho de nuevo).
+- **La capa de sección (el corte de cueva)** empieza en lo más alto que hay, no en `zMax` (`sectionRows(b, cut, top?)`,
+  `sectionLayer`). Con ventana, llega por arriba hasta su fila de arriba: el borde de la ventana se dibuja dentro del
+  recuadro de la capa, también donde no hay nada. El pintor por franjas (`SectionPainter`) corta sus bandas de `BAND`
+  filas en la misma rejilla que si la capa empezara en `zMax` (se salta las bandas de aire, pero los cortes caen donde
+  siempre), y una franja pintada con otras filas (lo más alto subió) ya no vale.
 
 ## Caminos por niveles
 

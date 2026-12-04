@@ -9,6 +9,10 @@ import { FrameBudget } from '../src/view/budget';
 import { LiveWindow, type Trozo } from '../src/world/live';
 import type { Baked } from '../src/world/bake';
 import { StaticVoxels } from '../src/world/state';
+import { bakeWorld } from '../src/world/bake';
+import { sectionAround, sectionLayer, sectionRows } from '../src/world/section';
+import { WorldState } from '../src/world/state';
+import { WorldView } from '../src/world/view';
 
 const B = 8, ids = ['piedra', 'tierra', 'hierba', 'tronco', 'hojas'];
 const pal: Palette = { ramps: ids.map((name, i) => ({ name, colors: [`#${(30 + i * 20).toString(16)}2020`, `#${(40 + i * 20).toString(16)}3030`] })) };
@@ -68,5 +72,23 @@ describe('mundo alto: el aire de encima no se rehornea', () => {
     expect(st.contentTop()).toBeLessThan(st.zMax / 2);
     expect(win.tx0).toBeGreaterThan(-2);
     expect(diff(win.baked, make([win.tx0 + 2, win.ty0 + 2]).baked)).toBe(0);
+  });
+
+  it('la capa de sección empieza en lo más alto que hay, no en zMax: en un mundo alto no recorre el aire', () => {
+    // 64 x 64 con roca hasta z 23 y una sala dentro; el mundo, de 192 de alto
+    const s = new StaticVoxels(pal, 64, 64, 0, 191);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) for (let z = 0; z < 24; z++) {
+      if (x >= 20 && x < 44 && y >= 20 && y < 44 && z >= 4 && z < 16) continue;
+      s.set(x, y, z, material(0, 1));
+    }
+    expect(s.contentTop()).toBe(23);
+    const view = new WorldView(new WorldState(s, [], null), 0);
+    const b = bakeWorld(view.bakeable(), { topZ: s.zMax + 1, incline: 0.5, outline: 'both', sky: true });
+    const cut = sectionAround(view.camera, 32, 32, 4, 24);
+    const [fy0] = sectionRows(b, cut), [full] = sectionRows(b, cut, s.zMax);
+    expect(fy0 - full).toBe(s.zMax - s.contentTop());           // las filas del aire de encima, fuera
+    const L = sectionLayer(b, cut)!;
+    expect(L.count).toBeGreaterThan(0);
+    expect(L.y).toBeGreaterThanOrEqual(fy0 - 1);
   });
 });
