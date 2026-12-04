@@ -11,7 +11,8 @@
 //         variante ya girada (`nombre@i,j,k@90`).
 //   - El ancla es la esquina mínima de la huella: la celda (0, 0, 0) de la estructura, también girada.
 // docs/motor.md, "Estructuras".
-import { Model, decode, material, clipsFromFile, type ModelFile, type ModelFileV2, type ModelFileV3 } from '../core';
+import { Model, decode, material, clipsFromFile, rampOf, rgbOf, type ModelFile, type ModelFileV2, type ModelFileV3, type Palette } from '../core';
+import type { SourceKind } from '../lighting/lights';
 import { rampMap, turnCell, type Yaw } from './edit';
 import type { BlockGrid, BlockProps, BlockSet } from './blocks';
 import type { Box3 } from './changes';
@@ -36,6 +37,32 @@ export interface Structure {
 export interface AddStructureOptions {
   yaws?: Yaw[];                       // los giros que se añaden como variantes (para structureCells); por defecto [0]
   props?: Partial<BlockProps>;        // lo que se diga de todas las piezas (density...); solid, light y emissive salen de sus rampas
+  // La luz de las piezas que brillan: cada pieza con vóxeles de rampa emisiva (una ventana encendida, un fuego, una
+  // farola) emite una luz de bloque (BlockProps.emits) desde el centro de esos vóxeles y con su color medio, como una
+  // antorcha puesta. kind, radius e intensity la ajustan (por defecto 'lamp' y los suyos); false, ninguna. Un emits en
+  // props manda sobre esto
+  light?: false | { kind?: SourceKind; radius?: number; intensity?: number };
+}
+
+// La luz que emite una pieza: el centro de sus vóxeles de rampa emisiva (en vóxeles del bloque, con el medio de la celda)
+// y su color medio, con el canal más alto a 1 (el tono; la fuerza la da intensity). null si no tiene ninguno
+export function pieceLight(voxels: ReadonlyArray<readonly [number, number, number, number]>, palette: Palette, o: { kind?: SourceKind; radius?: number; intensity?: number } = {}): NonNullable<BlockProps['emits']> | null {
+  let n = 0, sx = 0, sy = 0, sz = 0, r = 0, g = 0, b = 0;
+  for (const [x, y, z, v] of voxels) {
+    const { ramp, tone } = decode(v), rp = rampOf(palette, ramp);
+    if (!rp.emissive) continue;
+    const [cr, cg, cb] = rgbOf(rp.colors[Math.min(tone, rp.colors.length - 1)]!);
+    n++; sx += x + 0.5; sy += y + 0.5; sz += z + 0.5; r += cr; g += cg; b += cb;
+  }
+  if (!n) return null;
+  const m = Math.max(r, g, b) || 1;
+  return {
+    kind: o.kind ?? 'lamp',
+    at: [sx / n, sy / n, sz / n],
+    color: [r / m, g / m, b / m],
+    ...(o.radius !== undefined ? { radius: o.radius } : {}),
+    ...(o.intensity !== undefined ? { intensity: o.intensity } : {}),
+  };
 }
 
 type Vox = [number, number, number, number];
@@ -110,7 +137,9 @@ export function addStructure(set: BlockSet, name: string, model: Model | ModelFi
     })) {
       const cell = k.split(',').map(Number) as [number, number, number];
       const id = `${name}@${cell.join(',')}${yaw ? `@${yaw}` : ''}`;
-      const type = set.add(id, byCell.get(k)!, opts.props ?? {});
+      const vs = byCell.get(k)!;
+      const emits = opts.props?.emits ?? (opts.light === false ? null : pieceLight(vs, set.palette, opts.light || {}));
+      const type = set.add(id, vs, { ...(opts.props ?? {}), ...(emits ? { emits } : {}) });
       pieces.push({ cell, id, type });
     }
     let door: [number, number, number] | null = null;
