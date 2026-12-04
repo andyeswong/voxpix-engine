@@ -1001,7 +1001,10 @@ const LIGHT_CHECK = 4;    // píxeles entre dos miradas al reloj dentro de un pa
 //   columna de la ventana viva, cientos de filas) un paso de 4 columnas costaba 13 ms sin freno
 // tile: los trozos cambiados se agrupan antes por baldosas de tile x tile trozos de vóxeles (un
 // trozo de la ventana viva: T / 16), y cada baldosa da sus recuadros: trabajo acotado (y poco que tirar al cancelar)
+// tile: los trozos se agrupan por teselas de tile x tile trozos (de vóxeles) antes de formar recuadros: ninguno pasa de una
+// tesela. Por defecto REBAKE_TILE; 0, sin teselas (un recuadro puede ser toda la ventana)
 export interface RebakeShape { band?: number; merge?: boolean; rows?: number; tile?: number }
+export const REBAKE_TILE = 4;
 
 // clip: solo los píxeles de ese recuadro de la imagen (LiveWindow.turnTo: lo que se ve). Lo de su borde (1 píxel) puede
 // quedar sin contorno bien hecho: quien recorta rehornea después los trozos que se salen de él
@@ -1053,9 +1056,13 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     if (!a) return false;
     return myRects.some((e) => busy.has(e.key) && e.rect.x1 >= a.x0 && e.rect.x0 <= a.x1 && e.rect.y1 >= a.y0 && e.rect.y0 <= a.y1);
   };
+  // Por teselas de tile x tile trozos (por defecto REBAKE_TILE; 0, sin teselas): ningún recuadro pasa de una tesela. Sin
+  // ellas, tras un giro todo lo cambiado salía como UN recuadro de la ventana entera que la cola pintaba en ~13 s, y el
+  // velo de carga tapaba toda su zona hasta acabar; partido, cada tesela se publica sola y, con near, del centro hacia fuera
+  const tile = shape.tile ?? REBAKE_TILE;
   const tiles = new Map<string, number[]>();
-  if (shape.tile) for (const c of chunks) { const k = `${Math.floor((c % b.source.cols) / shape.tile)},${Math.floor(Math.floor(c / b.source.cols) / shape.tile)}`; const l = tiles.get(k); if (l) l.push(c); else tiles.set(k, [c]); }
-  const groupsAll = shape.tile ? [...tiles.values()].flatMap((cs) => chunkGroups(b, cs, shape.merge)) : chunkGroups(b, chunks, shape.merge);
+  if (tile) for (const c of chunks) { const k = `${Math.floor((c % b.source.cols) / tile)},${Math.floor(Math.floor(c / b.source.cols) / tile)}`; const l = tiles.get(k); if (l) l.push(c); else tiles.set(k, [c]); }
+  const groupsAll = tile ? [...tiles.values()].flatMap((cs) => chunkGroups(b, cs, shape.merge)) : chunkGroups(b, chunks, shape.merge);
   for (const g0 of groupsAll) {
     let g = g0;
     const { rect: whole, plan } = chunkRect(b, g, boxes);
