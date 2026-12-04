@@ -1086,6 +1086,8 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     let coreChunks = chunksOfPlan(b, planCore(b, plan), 0), reads = readChunks(b, rect);
     // (edge: el margen ya cambió antes de un corrimiento; se recuerda, porque tras trasladarlo se cuenta desde ahí)
     let started = -1, restarts = 0, finished = false, dirty = false, out = false, pubAt = -1, edge = false, counted = false;
+    // (la franja donde la última llamada se quedó sin plazo preparando lo expuesto; -1, ninguna)
+    let warmMissAt = -1;
     // (acabado, descartado o sustituido: cuenta una vez para su tanda, y deja su clave)
     // (lo pedido fuera que ya no hace falta: que no se pinte)
     const settle = () => { if (counted) return; counted = true; if (ticket) { ticket.cancel?.(); ticket = null; } movedKeys.delete(key); release(key, superseded); doneOne(); };
@@ -1216,7 +1218,15 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
           const c1 = Math.min(rect.x1, col + BAND - 1), r1 = Math.min(rect.y1, row + ROWS - 1);
           // Lo que la franja tiene que recalcular de lo expuesto (tras un cambio grande, como un corte), antes y con plazo:
           // si no da tiempo, se sigue en la llamada siguiente (lo hecho se queda) y la franja no se pasa del plazo por eso
-          if (!warmStrip(b, rect, col, c1, deadline, row, r1)) return false;
+          // (si en la llamada anterior ya se quedó sin plazo en esta misma franja, se pinta igual: preparar es solo adelantar
+          // y renderColumns hace lo que falte. Si no, con lo que lee cambiando en cada cuadro (una copia girada al día, un
+          // vecino escrito) su preparación se perdía cada vez y un recuadro grande no pasaba nunca de su primera franja:
+          // tras un giro, la cola se quedaba con él en cabeza, gastando su plazo en cada cuadro, y el velo sin abrirse)
+          const at = col * 65536 + row;
+          if (!warmStrip(b, rect, col, c1, deadline, row, r1)) {
+            if (warmMissAt !== at) { warmMissAt = at; return false; }
+          }
+          warmMissAt = -1;
           renderColumns(b, rect, buf, col, c1, true, row, r1);
           if (r1 < rect.y1) row = r1 + 1; else { row = rect.y0; col = c1 + 1; }
           const now = performance.now();

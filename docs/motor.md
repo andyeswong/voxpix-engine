@@ -2021,6 +2021,10 @@ una lectura más en el pase final; en la CPU, un pase por píxel solo si hay alg
   tamaño. En la GPU, `floor(a / b)` en float32 se quedaba una por debajo en algunos múltiplos exactos (1848 / 264): el
   texel 264, fuera de la textura, con alfa 0, dejaba líneas de 1 px sin velo. `floorDiv` lo corrige con enteros. Los píxeles que pinta el velo o destapa el hueco dan el mismo byte en la CPU y la GPU
   (`loadVeilDiffer` 0).
+- Un recuadro del rehorneado bajo plazo avanza en cada llamada: preparar lo expuesto de una franja puede quedarse sin
+  plazo una vez, y a la siguiente la franja se pinta igual (el render hace lo que falte, con los mismos píxeles). Antes,
+  con lo que leía cambiando en cada cuadro, un recuadro grande no pasaba de su primera franja: tras un giro la cola se
+  quedaba con él en cabeza gastando su plazo en cada cuadro, y las nubes no se abrían (`test/recuadro-plazo.test.ts`).
 
 ## Interfaz
 
