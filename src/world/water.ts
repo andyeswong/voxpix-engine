@@ -779,7 +779,7 @@ export const DEEP_FROM = 3, DEEP_TO = 6, DEEP_R = 2;
 // el canal más alto a 1, menos su luminancia: la luz blanca no tiene), por una fracción de WARM_K por su brillo, hasta
 // WARM_MAX. El sol y el ambiente no entran: de día y con luz blanca, el agua queda igual. Sin él, una farola ámbar dejaba
 // el agua azul (la superficie es su tono por la luz, con tope 1 por canal)
-export const WARM_K = 0.15, WARM_MAX = 0.2;
+export const WARM_K = 0.3, WARM_MAX = 0.4;
 // El desplazamiento del tinte por canal (entero, igual en la CPU y en la GPU): pl, la luz de esas fuentes en el punto
 export function warmShift(pr: number, pg: number, pb: number): [number, number, number] {
   const m = Math.max(pr, pg, pb);
