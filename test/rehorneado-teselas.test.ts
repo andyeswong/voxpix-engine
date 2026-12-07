@@ -156,4 +156,25 @@ describe('rehorneado por teselas, del centro hacia fuera', () => {
       else expect(r.still.some((p) => p! < BELOW), tag).toBe(true);
     }
   });
+
+  it('win.still (de solo lectura): falso andando y con paradas cortas, verdadero tras STILL_UPDATES updates en el mismo sitio', () => {
+    const B = 8, ids = ['piedra', 'tierra', 'hierba'];
+    const p2: Palette = { ramps: ids.map((name, i) => ({ name, colors: [`#${(30 + i * 20).toString(16)}2020`, `#${(40 + i * 20).toString(16)}3030`] })) };
+    const cube = (r: number): Array<[number, number, number, number]> => { const o: Array<[number, number, number, number]> = []; for (let z = 0; z < B; z++) for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) o.push([x, y, z, material(r, (x + y + z) % 2)]); return o; };
+    const set = BlockSet.fromJSON({ format: 'voxpix-set', version: 1, name: 't', size: B, palette: p2, blocks: ids.map((id, i) => ({ id, voxels: cube(i) })) } as unknown as VoxsetFile);
+    const spec: RegionSpec = { seed: 2, width: 48, depth: 48, height: 8, surface: { base: 4, amplitude: 2, scale: 6 }, strata: [{ material: set.index('hierba'), depth: 1 }, { material: set.index('tierra'), depth: 1 }, { material: set.index('piedra') }] };
+    const win = new LiveWindow({ blocks: set, spec, nx: 5, ny: 5, chunk: 4, center: [0, 0] as Trozo, margin: 1, bake: { incline: 0.5, sky: true, outline: 'both' } });
+    const budget = new FrameBudget(1e6);
+    let x = 16;
+    const seen: boolean[] = [];
+    for (let s = 0; s < 6; s++) { x += 1; for (let k = 0; k < 4; k++) { win.update(x, 16, budget); seen.push(win.still); } }
+    expect(seen.every((v) => !v)).toBe(true);
+    for (let k = 1; k < STILL_UPDATES - 3; k++) { win.update(x, 16, budget); expect(win.still).toBe(false); }
+    win.update(x, 16, budget);
+    expect(win.still).toBe(true);
+    x += 1; win.update(x, 16, budget);
+    expect(win.still).toBe(false);
+    // (de solo lectura: asignarlo no hace nada en un getter sin setter, y TypeScript no deja)
+    expect(Object.getOwnPropertyDescriptor(LiveWindow.prototype, 'still')?.set).toBeUndefined();
+  });
 });

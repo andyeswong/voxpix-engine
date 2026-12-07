@@ -179,7 +179,10 @@ export class LiveWindow {
   // ¿El objetivo está quieto: STILL_UPDATES updates seguidos en el mismo sitio? Quieto, lo que la ventana rehornea va con
   // near, en la fase cercana, como tras un giro. (no uno solo: un juego mueve al personaje en su tick, más despacio que los
   // cuadros, y andando hay updates seguidos en el mismo sitio)
-  private still = false;
+  private stillNow = false;
+  // ¿El objetivo está quieto (STILL_UPDATES updates seguidos en el mismo sitio)? De solo lectura: lo que un juego quiera
+  // hacer al pararse (elegir stillRebake, su presupuesto) lo decide con esto
+  get still(): boolean { return this.stillNow; }
   stillRebake: 'order' | 'near' | false;
   private stillFor = 0;
   // Lo que la ventana encoló sin near (andando) y aún no acabó, del giro que se ve: al pararse vuelve a la cola con su
@@ -634,7 +637,7 @@ export class LiveWindow {
   update(x: number, y: number, budget: { push(job: ViewJob): void }): void {
     const [tx, ty] = this.trozoOf(x, y), m = this.m, { nx, ny } = this.o;
     this.stillFor = this.at[0] === x && this.at[1] === y ? this.stillFor + 1 : 0;
-    this.still = this.stillFor >= STILL_UPDATES;
+    this.stillNow = this.stillFor >= STILL_UPDATES;
     this.at = [x, y];
     let dx = 0, dy = 0;
     if (tx - this.tx0 < m.x) dx = -1; else if (this.tx0 + nx - 1 - tx < m.x) dx = 1;
@@ -669,7 +672,7 @@ export class LiveWindow {
     // lo que haya cambiado el juego (en el de ahora lo rehornea él, con near)
     // Parado: lo encolado andando que no acabó vuelve a la cola con su prioridad de near (mismo trabajo, misma clave: la
     // cola lo cambia de sitio), del objetivo hacia fuera y en la fase cercana
-    if (this.still && this.stillRebake !== false && this.walkJobs.length) {
+    if (this.stillNow && this.stillRebake !== false && this.walkJobs.length) {
       const cur = this.views.get(this.quarter);
       if (cur) {
         const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = cur.view.camera.pointToView(lx, ly), [px, py] = nearPoint(cur.baked, { x: vx, y: vy });
@@ -696,7 +699,7 @@ export class LiveWindow {
       // a la fase de lo demás. Fuera de eso no: lo cercano se pinta en el principal y no en el horno del worker)
       // (y con el objetivo quieto: lo de alrededor primero, en la fase cercana. Andando, no: sin prioridad, en la fase de
       // lo demás, para que no se ponga delante de la sección ni se pinte en el principal)
-      const stillNear = this.still && this.stillRebake !== false;
+      const stillNear = this.stillNow && this.stillRebake !== false;
       const near = pre || ((this.turnNear || stillNear) && q === this.quarter) ? (() => { const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = view.camera.pointToView(lx, ly); return { x: vx, y: vy }; })() : undefined;
       // (el cielo y las luces llevan LIGHT_PRIORITY más su distancia: van justo detrás del recuadro a su misma distancia)
       const dist = (p: number) => p >= LIGHT_PRIORITY ? p - LIGHT_PRIORITY + 0.5 : p;
