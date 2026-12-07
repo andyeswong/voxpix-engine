@@ -941,6 +941,8 @@ export type RectOut = { rect: ScreenRect; rgba: Uint8ClampedArray; depth: Float3
 export const REMOTE_RETRIES = 2;
 // Cuántas veces se vuelve a pedir fuera un recuadro que agotó sus reintentos, si lo que lee dejó de cambiar
 export const REMOTE_ROUNDS = 3;
+// Cuántas llamadas espera a ver si lo que lee deja de cambiar antes de pintarlo aquí
+export const REMOTE_WAITS = 3;
 export interface RemoteRects {
   // (failed, opcional: ya no va a llegar; lo pedido se hace aquí. cancel, opcional: ya no hace falta, que no se pinte)
   ask(rect: ScreenRect): { result(): RectOut | null; ready?(): boolean; failed?(): boolean; cancel?(): void } | null;
@@ -1094,7 +1096,7 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     let ticket: { result(): RectOut | null; ready?(): boolean; failed?(): boolean; cancel?(): void } | null | undefined, askedAt = 0, askedPub = 0, asks = 0;
     // (agotó los reintentos: el reloj de la fuente y lo publicado de su última llegada caducada, y cuántas veces se volvió a
     // pedir por estar ya quieto lo que lee; -1, no)
-    let gaveUpAt = -1, gaveUpPub = -1, rounds = 0, localMs = 0;
+    let gaveUpAt = -1, gaveUpPub = -1, rounds = 0, waits = 0, localMs = 0;
     // (la clase de coste de la última llamada: 'pedir', 'llegada' o pintar aquí)
     let last: string | undefined;
     // (pedido fuera y trasladado al correrse la ventana (remote.shifts): las versiones de datos de lo que lee, de cuando se
@@ -1211,13 +1213,16 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
         if (gone()) { finished = true; settle(); return true; }   // descartado al correrse la ventana
         if (b.shiftHold) return false;                                     // la ventana se está corriendo: espera
         if (col > rect.x1) { finished = true; settle(); return true; }
-        // Agotó los reintentos y aún no empezó aquí: si nada de lo que lee cambió desde su última llegada caducada (quieto, ya
-        // no se escribe nada a su lado), se vuelve a pedir fuera en vez de pintarlo aquí. Si cambió, aquí, como siempre.
+        // Agotó los reintentos y aún no empezó aquí: si nada de lo que lee cambió desde la última vez que miró (quieto, ya no
+        // se escribe nada a su lado), se vuelve a pedir fuera en vez de pintarlo aquí. Si sigue cambiando, aquí, como siempre.
         // (Al pararse, los que se rindieron andando se pintaban uno a uno en el principal, segundos, con el worker parado)
         if (gaveUpAt >= 0 && !buf && b.remote) {
           const s = b.source, moved = g.some((c) => s.changedAfter(c, gaveUpAt)) || coreChunks.some((c) => s.changedAfter(c, gaveUpAt)) || reads.some((c) => s.changedAfter(c, gaveUpAt));
           const over = (() => { const since = publishedSince(b, gaveUpPub); return !since || since.some((q) => !q.sky && q.x1 >= rect.x0 && q.x0 <= rect.x1 && q.y1 >= rect.y0 && q.y0 <= rect.y1); })();
-          if (!moved && !over && rounds < REMOTE_ROUNDS) { rounds++; asks = 0; ticket = undefined; gaveUpAt = -1; const st = (b.remoteStats ??= { published: 0, stale: 0, local: 0, localMs: 0 }); st.again = (st.again ?? 0) + 1; }
+          if (!moved && !over && rounds < REMOTE_ROUNDS) { rounds++; asks = 0; ticket = undefined; gaveUpAt = -1; waits = 0; const st = (b.remoteStats ??= { published: 0, stale: 0, local: 0, localMs: 0 }); st.again = (st.again ?? 0) + 1; }
+          // (cambió desde la última vez que miró: se vuelve a mirar desde ahora en la llamada siguiente, hasta REMOTE_WAITS
+          // veces; lo que importa es si ya dejó de cambiar, no si cambió desde que se rindió, que fue andando)
+          else if ((moved || over) && waits < REMOTE_WAITS) { waits++; gaveUpAt = b.source.clock; gaveUpPub = b.published.serial; return false; }
           else gaveUpAt = -1;
         }
         if (ticket === undefined && b.remote && !buf) { askedAt = b.source.clock; askedPub = b.published.serial; ticket = b.remote.ask(rect); if (ticket) { asks++; last = 'pedir'; } }

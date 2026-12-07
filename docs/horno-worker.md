@@ -66,8 +66,9 @@ con algo publicado encima). Si no vale, se vuelve a pedir fuera con lo de ahora,
 después se pinta aquí. Andando, el trozo de al lado se escribe mientras el recuadro está fuera: pintarlo aquí devolvía al
 principal ~23 % de los recuadros.
 
-Pero si, cuando le toca pintarse aquí, aún no empezó y nada de lo que lee cambió desde su última llegada caducada (el
-objetivo se paró: ya no se escribe nada a su lado), se vuelve a pedir fuera, hasta `REMOTE_ROUNDS` (3) veces. Sin eso, los
+Pero si, cuando le toca pintarse aquí, aún no empezó y nada de lo que lee cambió desde la última vez que miró (el
+objetivo se paró: ya no se escribe nada a su lado), se vuelve a pedir fuera, hasta `REMOTE_ROUNDS` (3) veces. Si cambió,
+espera hasta `REMOTE_WAITS` (3) llamadas a que deje de cambiar (mirar desde que se rindió no vale: se rindió andando). Sin eso, los
 que se rindieron andando se pintaban uno a uno en el principal al pararse: en viva a 6x, 5-10 s a ~600 ms por segundo, con
 el worker sin un solo pedido. `remoteStats.local` y `localMs` cuentan los pintados aquí teniendo worker; `again`, los que
 se volvieron a pedir.

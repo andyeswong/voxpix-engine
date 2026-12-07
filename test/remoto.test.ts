@@ -285,6 +285,11 @@ describe('recuadros pintados fuera (Baked.remote)', () => {
     expect(still.asks).toBe(2 + REMOTE_RETRIES);
     expect([still.again, still.local, still.published]).toEqual([1, 0, 1]);
     expect(still.d).toBe(0);
+    // Y si lo que lee aún cambia una vez después de rendirse (se paró justo entonces): espera a que deje de cambiar y se
+    // vuelve a pedir fuera, no se pinta aquí
+    const late = run(2 + REMOTE_RETRIES, true);
+    expect([late.again, late.local, late.published]).toEqual([1, 0, 1]);
+    expect(late.d).toBe(0);
   });
 
   it('trozos escritos fuera (prepareTrozo): la copia del "worker" los estampa y el principal solo pone sus losas; igual que escribirlos aquí', () => {
