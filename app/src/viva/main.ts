@@ -58,6 +58,11 @@ void (async () => {
   const GIRAR = Number(q.get('girar') ?? 0), PRESU = Number(q.get('presu') ?? 8);
   // ?nucleo=1: la ventana hornea primero solo lo que se ve (bakeFirst: 'view'); ?quieto=1: la muestra no anda
   const NUCLEO = q.get('nucleo') === '1', QUIETO = q.get('quieto') === '1';
+  // ?parar=S: a los S segundos la muestra se para (y se queda quieta); desde ahí, una muestra por segundo de la cola, el
+  // worker y el velo de carga hasta que no queda nada (__viva.parada). ?quietonear=1: quieto, el rehorneado de la ventana
+  // en la fase cercana (stillRebake 'near', como un juego sin sección)
+  const PARAR = Number(q.get('parar') ?? 0), QUIETONEAR = q.get('quietonear') === '1';
+  const PORCLASE = q.get('porclase') === '1';
   // ?entrar=T: a los T segundos, entrar bajo tierra: un corte (win.view.cutJob) de una caja de 2 x ?corte=N vóxeles
   // alrededor de la muestra, que esconde desde ?cortez=Z vóxeles por debajo de sus pies, y su rehorneado sin prioridad en cada
   // cuadro (rebakeChangedJobs sin near); una captura a los 800 ms y otra con la cola vacía, y cuándo se abrió
@@ -156,6 +161,7 @@ void (async () => {
   if (hornero) win.baked.remote = { ask: (rect) => { const id = ++rid; remote.asked++; hornero.postMessage({ kind: 'rect', id, rect, brake: FRENO, epoch: win.baked.rebakeEpoch ?? 0 }); return { result: () => { const o = results.get(id); if (o) results.delete(id); return o ?? null; }, ready: () => results.has(id) }; } };
   const motor = WORKER2 ? new BakeWorker(new Worker(new URL('../../../src/world/horno-worker.ts', import.meta.url), { type: 'module' }) as unknown as BakeWorkerPort, { brake: FRENO, ...(q.get('cerca') === '1' ? { near: (r: { x0: number; x1: number }) => !!cercaX && r.x1 >= cercaX[0] && r.x0 <= cercaX[1] } : {}) }) : null;
   motor?.attach(win);
+  if (QUIETONEAR) win.stillRebake = 'near';
   // (?cerca=1, con el del motor y ?entrar: desde que se entra, lo que toca la columna del corte (su caja ± 32 px, toda la
   // altura) es cercano y se pinta aquí; lo que estaba fuera y pasa a serlo se retira)
   let cercaX: [number, number] | null = null;
@@ -166,6 +172,9 @@ void (async () => {
   const walk = walkFrames(Model.fromJSON(muestraFile as unknown as ModelFile));
   const T = 128, X0 = CENTER[0] * T + 64, Y = CENTER[1] * T + 64.5;
   let x = X0 + 0.5, dir = QUIETO ? 0 : 1;
+  let paradaAt = -1, nextParada = 0, prevW = { ms: 0, asked: 0, got: 0 }, colaMsSeg = 0, lentosSeg = 0;
+  const parada: Array<Record<string, number>> = [];
+  const prevKind = new Map<string, number>();
   const ground = (wx: number, wy: number) => { const [lx, ly] = win.toLocal(Math.floor(wx), Math.floor(wy)); return win.store.height[ly * win.store.width + lx] ?? 0; };
   const [lx0, ly0] = win.toLocal(x, Y);
   const id = win.state.entities.add({ model: walk[0]!, x: lx0, y: ly0, z: ground(x, Y), facing: 90 });
@@ -227,7 +236,13 @@ void (async () => {
     let w = wrapped.get(j);
     if (!w) {
       const kind = kindOf(j.key);
-      w = wrapJob(j, { run(d: number) { const a = performance.now(), ok = j.run(d), e = byKind.get(kind) ?? { ms: 0, calls: 0 }; e.ms += performance.now() - a; e.calls++; byKind.set(kind, e); return ok; } });
+      w = wrapJob(j, { run(d: number) {
+        // (?porclase=1: también por clase de coste de la llamada: pedir, llegada o pintar aquí)
+        const cls = PORCLASE ? (j.costClass?.() ?? 'pintar') : null;
+        const a = performance.now(), ok = j.run(d), ms = performance.now() - a, e = byKind.get(kind) ?? { ms: 0, calls: 0 }; e.ms += ms; e.calls++; byKind.set(kind, e);
+        if (cls) { const k2 = `${kind}-${cls}`, e2 = byKind.get(k2) ?? { ms: 0, calls: 0 }; e2.ms += ms; e2.calls++; byKind.set(k2, e2); }
+        return ok;
+      } });
       wrapped.set(j, w);
     }
     budget.push(w);
@@ -268,8 +283,9 @@ void (async () => {
     const dt = Math.min(0.1, (now - last) / 1000);
     frames.push(now - last); last = now; frameNo++;
     // Andar: ida y vuelta sobre BLOCKS bloques
+    if (PARAR && paradaAt < 0 && now - start >= PARAR * 1000) { dir = 0; paradaAt = now; nextParada = now; for (const [k, v] of byKind) prevKind.set(k, v.ms); }
     x += dir * 6 * B * dt;
-    if (x > X0 + BLOCKS * B) dir = -1; else if (x < X0) dir = 1;
+    if (dir && x > X0 + BLOCKS * B) dir = -1; else if (dir && x < X0) dir = 1;
     // Girar: Q cada GIRAR segundos; mientras dura el núcleo, el presupuesto cercano es PRESU
     // El montón antes del primer giro (con el recolector forzado si Edge lo da: --js-flags=--expose-gc)
     if (GIRAR && heapBefore < 0 && now - start >= nextTurn) heapBefore = gcHeap();
@@ -312,6 +328,7 @@ void (async () => {
     budget.run();
     espera('cola');
     queueMs.push(performance.now() - b0);
+    if (paradaAt >= 0) { colaMsSeg += performance.now() - b0; if (frames[frames.length - 1]! > 25) lentosSeg++; }
     const t2 = performance.now();
     // Lo que va detrás: trozos por escribir
     lag.push(win.queued);
@@ -577,6 +594,32 @@ void (async () => {
       if (parts) prevSube = { subeHorneado: +(parts.baked ?? 0).toFixed(1), subeAgua: +(parts.water ?? 0).toFixed(1), fx: +(parts.fx ?? 0).toFixed(1) };
     }
     prevShift = shifts !== shiftsSeen; shiftsSeen = shifts;
+    // (parado: la muestra de cada segundo, con el velo de este cuadro)
+    if (paradaAt >= 0) {
+      if (now >= nextParada) {
+        nextParada += 1000;
+        const st = motor?.stats, qq = (budget as unknown as { queue: Array<{ key: string; priority?: number }> }).queue;
+        // (lo tapado por el velo de carga en la vista, en baldosas)
+        let tapado = 0, n = 0;
+        if (cargaVeil) {
+          const v = cargaVeil, i0 = Math.max(0, Math.floor(o.vx / VEIL_TILE)), i1 = Math.min(v.cols - 1, Math.floor((o.vx + VW - 1) / VEIL_TILE));
+          const j0 = Math.max(0, Math.floor(o.vy / VEIL_TILE)), j1 = Math.min(v.rows - 1, Math.floor((o.vy + VH - 1) / VEIL_TILE));
+          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { n++; if (v.amount[j * v.cols + i]) tapado++; }
+        }
+        parada.push({
+          s: Math.round((now - paradaAt) / 1000), quieto: win.still ? 1 : 0,
+          workerMs: st ? Math.round(st.workerMs - prevW.ms) : -1, pedidos: st ? st.asked - prevW.asked : -1, llegados: st ? st.got - prevW.got : -1,
+          enWorker: motor ? motor.outstanding : -1, cola: budget.pending, rectsCola: qq.filter((j) => /(^|\/)rect:/.test(j.key)).length,
+          rectsCercanos: qq.filter((j) => /(^|\/)rect:/.test(j.key) && j.priority !== undefined && j.priority < 64).length,
+          principalMs: Math.round(colaMsSeg), lentos: lentosSeg, velo: n ? +(tapado / n).toFixed(3) : -1,
+          // (los ms de este segundo por clase de trabajo de la cola, en el principal)
+          ...Object.fromEntries([...byKind].map(([k, v]) => [`ms_${k}`, Math.round(v.ms - (prevKind.get(k) ?? 0))]).filter(([, v]) => (v as number) > 0)),
+        });
+        for (const [k, v] of byKind) prevKind.set(k, v.ms);
+        if (st) prevW = { ms: st.workerMs, asked: st.asked, got: st.got };
+        colaMsSeg = 0; lentosSeg = 0;
+      }
+    }
     hud.textContent = `ventana viva · ${(now - start) / 1000 | 0} s · giro ${win.quarter}${win.turning ? ' (' + win.turning.phase + ')' : ''} · trozo ${win.trozoOf(x, Y).join(',')} · corrimientos ${shifts} · huecos ${holes}`;
     prevPaso = performance.now() - tPaso;
     if (now - start < SECONDS * 1000) { requestAnimationFrame(loop); return; }
@@ -596,6 +639,7 @@ void (async () => {
       captura: CAPTURA ? { iguales: !!captura.final && captura.primero === captura.final, finalA: captura.finalA ?? null, primero: captura.primero ?? null, final: captura.final ?? null } : null,
       arranque: { ...boot, ventanaPorDentro: win.startup, horneado: win.baked.ms }, adelantados: budget.starvedRuns, cielo: win.baked.skyStats ? { ...win.baked.skyStats, ms: Math.round(win.baked.skyStats.ms) } : null, viewPending, seccion: SECCION ? { frames: secFrames, sinPintar: secUnready, pct: +(100 * secUnready / Math.max(1, secFrames)).toFixed(1), pintadas: painter?.painted ?? 0, velo: veloMax, avances: secMoves, tiradas: painter?.resets ?? 0, porque: secWhy, rachas: { n: secRuns.length, max: Math.max(0, ...secRuns), media: +(secRuns.reduce((a, r) => a + r, 0) / Math.max(1, secRuns.length)).toFixed(2), p95: [...secRuns].sort((a, r) => a - r)[Math.floor(0.95 * Math.max(0, secRuns.length - 1))] ?? 0, hist: secRuns.reduce((h: Record<string, number>, r) => { const k = r <= 2 ? '1-2' : r <= 5 ? '3-5' : r <= 10 ? '6-10' : '>10'; h[k] = (h[k] ?? 0) + 1; return h; }, {}) } } : null, over25By, picos, uploads, slowCompose: { n: slowCompose.length, primeros: slowCompose.slice(0, 20) }, worst, esperas: esperas.slice(0, 20), ringHoles, ringOut, ringUnloaded, posHist, negro, queueByKind: Object.fromEntries([...byKind].map(([k, v]) => [k, { ms: Math.round(v.ms), calls: v.calls }])),
       over25perMin: +(f.filter((v) => v > 25).length / (SECONDS / 60)).toFixed(1), shifts, holes,
+      parada,
       carga: cargaVeil ? { stepMs: (() => { const s3 = [...cargaMs].sort((u, v) => u - v), g = (k: number) => s3.length ? +s3[Math.floor(k * (s3.length - 1))]!.toFixed(3) : 0; return { p50: g(0.5), p95: g(0.95), max: g(1), media: +avg(cargaMs).toFixed(3) }; })(), cuadros: cargaCuadros, tapados: cargaTapados, maxVista: +cargaMax.toFixed(3) } : null,
       fases: Object.fromEntries(Object.entries(fases).map(([k, v]) => [k, { m: +avg(v).toFixed(2), p95: pq(v, 0.95) }])),
       agua: water ? {
