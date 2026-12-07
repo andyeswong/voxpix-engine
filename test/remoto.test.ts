@@ -248,8 +248,9 @@ describe('recuadros pintados fuera (Baked.remote)', () => {
     expect(r.d).toBe(0);
   });
 
-  it('uno que llega caducado se vuelve a pedir fuera (con lo de ahora), y tras REMOTE_RETRIES veces caducado se pinta aquí; igual que hornear de nuevo', () => {
-    const run = (digs: number) => {
+  it('uno que llega caducado se vuelve a pedir fuera (con lo de ahora); tras REMOTE_RETRIES veces caducado se pinta aquí si lo que lee sigue cambiando, y se vuelve a pedir si se quedó quieto; igual que hornear de nuevo', () => {
+    // keep: también se pica después de rendirse (lo que lee sigue cambiando, como al andar)
+    const run = (digs: number, keep = false) => {
       const win = make([0, 0]), ref = make([0, 0]);
       const b = win.baked;
       let asks = 0;
@@ -260,22 +261,30 @@ describe('recuadros pintados fuera (Baked.remote)', () => {
       const jobs = rebakeChangedJobs(b, win.view.bakeable().lights, { shape: { band: 16, rows: 64, merge: true } });
       let k = 0;
       for (let it = 0; it < 50 && jobs.some((j) => !j.run(Infinity)); it++) {
-        // (pedido y aún fuera: se pica otra vez, hasta `digs` veces)
-        if (k < digs && asks > k) dig(win, ++k);
+        // (pedido y aún fuera: se pica otra vez, hasta `digs` veces; con keep, también después)
+        if (k < digs && (asks > k || (keep && asks > REMOTE_RETRIES))) dig(win, ++k);
       }
       for (let i = 0; i <= k; i++) dig(ref, i);
       for (const j of rebakeChangedJobs(ref.baked, ref.view.bakeable().lights)) while (!j.run(Infinity));
-      return { asks, stale: b.remoteStats?.stale ?? 0, d: diff(b, ref.baked) };
+      const st = b.remoteStats;
+      return { asks, stale: st?.stale ?? 0, local: st?.local ?? 0, again: st?.again ?? 0, published: st?.published ?? 0, d: diff(b, ref.baked) };
     };
     // Una vez caducado: se vuelve a pedir (2 pedidos), nada se pinta aquí
     const one = run(1);
-    expect([one.stale, one.d]).toEqual([1, 0]);
+    expect([one.stale, one.d, one.local]).toEqual([1, 0, 0]);
     expect(one.asks).toBe(2);
-    // Caducado cada vez: 1 + REMOTE_RETRIES pedidos, y después aquí
-    const all = run(10);
+    // Caducado cada vez y picando también después: 1 + REMOTE_RETRIES pedidos, y después aquí (y se cuenta)
+    const all = run(10, true);
     expect(all.asks).toBe(1 + REMOTE_RETRIES);
     expect(all.stale).toBe(1 + REMOTE_RETRIES);
+    expect([all.local, all.again]).toEqual([1, 0]);
     expect(all.d).toBe(0);
+    // Caducado 1 + REMOTE_RETRIES veces y después quieto: se vuelve a pedir fuera, llega bien y se publica (nada aquí)
+    const still = run(1 + REMOTE_RETRIES);
+    expect(still.stale).toBe(1 + REMOTE_RETRIES);
+    expect(still.asks).toBe(2 + REMOTE_RETRIES);
+    expect([still.again, still.local, still.published]).toEqual([1, 0, 1]);
+    expect(still.d).toBe(0);
   });
 
   it('trozos escritos fuera (prepareTrozo): la copia del "worker" los estampa y el principal solo pone sus losas; igual que escribirlos aquí', () => {

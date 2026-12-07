@@ -72,7 +72,9 @@ export interface Baked {
   // (para medir) el cielo del rehorneado: trabajos creados, píxeles calculados (con los rehechos), veces rehecho por un
   // recuadro publicado encima o por vóxeles que cambiaron, y píxeles publicados
   skyStats?: { jobs: number; pixels: number; restartPub: number; restartVox: number; published: number; ms: number };
-  remoteStats?: { published: number; stale: number; local: number; localMs: number; reasked?: number; skyReasked?: number };
+  // (local, localMs: recuadros pintados aquí con quien pinta fuera, y lo que costaron; again: los que agotaron sus
+  // reintentos y se volvieron a pedir porque lo que leen dejó de cambiar)
+  remoteStats?: { published: number; stale: number; local: number; localMs: number; reasked?: number; skyReasked?: number; again?: number };
   // El rehorneado que está en la cola sin publicar (recuadros, cielo y luces), con las cajas de lo que rehace; y el número
   // de tanda: al correrse la ventana (shiftBakedJob), lo de la cola se descarta (cancelRebakes: sus trabajos acaban sin
   // hacer nada) y sus trozos se vuelven a marcar como cambiados ya corridos. Antes el cambio esperaba a que se vaciara
@@ -937,6 +939,8 @@ export function publishedSince(b: Baked, serial: number): Array<{ x0: number; y0
 export type RectOut = { rect: ScreenRect; rgba: Uint8ClampedArray; depth: Float32Array; face: Int8Array; pick: Float64Array; w: number; h: number };
 // Cuántas veces se vuelve a pedir fuera un recuadro que llegó caducado antes de pintarlo aquí
 export const REMOTE_RETRIES = 2;
+// Cuántas veces se vuelve a pedir fuera un recuadro que agotó sus reintentos, si lo que lee dejó de cambiar
+export const REMOTE_ROUNDS = 3;
 export interface RemoteRects {
   // (failed, opcional: ya no va a llegar; lo pedido se hace aquí. cancel, opcional: ya no hace falta, que no se pinte)
   ask(rect: ScreenRect): { result(): RectOut | null; ready?(): boolean; failed?(): boolean; cancel?(): void } | null;
@@ -1088,6 +1092,9 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
     const ROWS = shape.rows ?? Infinity;
     // (el recuadro pedido fuera, y el reloj de cuando se pidió)
     let ticket: { result(): RectOut | null; ready?(): boolean; failed?(): boolean; cancel?(): void } | null | undefined, askedAt = 0, askedPub = 0, asks = 0;
+    // (agotó los reintentos: el reloj de la fuente y lo publicado de su última llegada caducada, y cuántas veces se volvió a
+    // pedir por estar ya quieto lo que lee; -1, no)
+    let gaveUpAt = -1, gaveUpPub = -1, rounds = 0, localMs = 0;
     // (la clase de coste de la última llamada: 'pedir', 'llegada' o pintar aquí)
     let last: string | undefined;
     // (pedido fuera y trasladado al correrse la ventana (remote.shifts): las versiones de datos de lo que lee, de cuando se
@@ -1204,6 +1211,15 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
         if (gone()) { finished = true; settle(); return true; }   // descartado al correrse la ventana
         if (b.shiftHold) return false;                                     // la ventana se está corriendo: espera
         if (col > rect.x1) { finished = true; settle(); return true; }
+        // Agotó los reintentos y aún no empezó aquí: si nada de lo que lee cambió desde su última llegada caducada (quieto, ya
+        // no se escribe nada a su lado), se vuelve a pedir fuera en vez de pintarlo aquí. Si cambió, aquí, como siempre.
+        // (Al pararse, los que se rindieron andando se pintaban uno a uno en el principal, segundos, con el worker parado)
+        if (gaveUpAt >= 0 && !buf && b.remote) {
+          const s = b.source, moved = g.some((c) => s.changedAfter(c, gaveUpAt)) || coreChunks.some((c) => s.changedAfter(c, gaveUpAt)) || reads.some((c) => s.changedAfter(c, gaveUpAt));
+          const over = (() => { const since = publishedSince(b, gaveUpPub); return !since || since.some((q) => !q.sky && q.x1 >= rect.x0 && q.x0 <= rect.x1 && q.y1 >= rect.y0 && q.y0 <= rect.y1); })();
+          if (!moved && !over && rounds < REMOTE_ROUNDS) { rounds++; asks = 0; ticket = undefined; gaveUpAt = -1; const st = (b.remoteStats ??= { published: 0, stale: 0, local: 0, localMs: 0 }); st.again = (st.again ?? 0) + 1; }
+          else gaveUpAt = -1;
+        }
         if (ticket === undefined && b.remote && !buf) { askedAt = b.source.clock; askedPub = b.published.serial; ticket = b.remote.ask(rect); if (ticket) { asks++; last = 'pedir'; } }
         if (ticket?.failed?.()) { ticket = null; vers = null; vedge = false; last = undefined; }   // ya no llega: se pinta aquí
         if (ticket) {
@@ -1232,6 +1248,8 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
           st.stale++;
           if (asks <= REMOTE_RETRIES) { st.reasked = (st.reasked ?? 0) + 1; ticket = undefined; reads = readChunks(b, rect); return false; }
           last = undefined;
+          // (se rinde: se apunta cuándo, y esta llamada no pinta; en la siguiente se mira si lo que lee siguió cambiando)
+          if (rounds < REMOTE_ROUNDS) { gaveUpAt = b.source.clock; gaveUpPub = b.published.serial; reads = readChunks(b, rect); return false; }
         }
         if (!buf) { buf = rectBuffers(rect); started = b.source.clock; pubAt = b.published.serial; reads = readChunks(b, rect); }
         // (trasladado con lo pintado: lo que cambie del plan y lo que se publique, desde ahora)
@@ -1239,6 +1257,7 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
         // Una franja por lo menos; otra solo si cabe antes del plazo según lo que tardó la anterior (si no, la
         // última se pasaba del plazo entera)
         let t = performance.now();
+        const t00 = t;
         do {
           const c1 = Math.min(rect.x1, col + BAND - 1), r1 = Math.min(rect.y1, row + ROWS - 1);
           // Lo que la franja tiene que recalcular de lo expuesto (tras un cambio grande, como un corte), antes y con plazo:
@@ -1257,8 +1276,11 @@ export function rebakeJobs(b: Baked, chunks: readonly number[], lights: readonly
           const now = performance.now();
           est = now - t; t = now;
         } while (col <= rect.x1 && t + est < deadline);
+        localMs += performance.now() - t00;
         if (col <= rect.x1) return false;
         if (restarts < 2 && stalePaint()) { restarts++; col = rect.x0; row = rect.y0; buf = null; edge = false; return false; }
+        // (pintado aquí teniendo quien pinta fuera: se cuenta)
+        if (b.remote) { const st = (b.remoteStats ??= { published: 0, stale: 0, local: 0, localMs: 0 }); st.local++; st.localMs += localMs; }
         const mask = new Uint8Array(buf.w * buf.h);
         publishRect(b, rect, buf, mask);
         masks.set(rect, mask);
