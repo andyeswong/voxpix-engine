@@ -768,12 +768,30 @@ function compare(name: string, cpu: { color: Uint8ClampedArray; mul: Uint8Clampe
   return { name, pixels: n, differ, colorOff, mulOff1, mulOff2, addOff2, maxFinal, alphaOff, clear, share, pass: share <= TOL_SHARE && !colorOff && !mulOff2 && !addOff2 && !alphaOff, worst, diffs, cpuMs: ms[0], gpuMs: ms[1] };
 }
 
+// El adaptador y el navegador de este pase. El cuadro de la GPU depende de ellos: otro adaptador (o otra versión del
+// navegador) mueve píxeles sin que cambie el código. Va el primero en window.__oracle para que se lea sin parsear todo
+async function gpuInfo(): Promise<{ renderer: string; vendor: string; browser: string }> {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+  const renderer = gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : 'sin WebGL2';
+  const vendor = gl ? String(gl.getParameter(ext ? ext.UNMASKED_VENDOR_WEBGL : gl.VENDOR)) : '';
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  // (el user agent lleva la versión recortada, 158.0.0.0; la completa, de userAgentData si lo hay)
+  type UAData = { getHighEntropyValues(h: string[]): Promise<{ fullVersionList?: { brand: string; version: string }[] }> };
+  const ua = (navigator as unknown as { userAgentData?: UAData }).userAgentData;
+  const full = ua ? (await ua.getHighEntropyValues(['fullVersionList']).catch(() => ({ fullVersionList: undefined }))).fullVersionList : undefined;
+  const browser = full?.length ? full.filter((b) => !/not.a.brand/i.test(b.brand)).map((b) => `${b.brand} ${b.version}`).join(', ') : navigator.userAgent;
+  return { renderer, vendor, browser };
+}
+
 async function run(): Promise<void> {
   const out = document.getElementById('out')!;
+  const info = await gpuInfo();
+  out.textContent += `GPU: ${info.renderer} (${info.vendor})\n${info.browser}\n`;
   const canvas = document.createElement('canvas');
   const gpu = GpuCompositor.create(canvas);
   if (!gpu) {
-    (window as unknown as { __oracle: unknown }).__oracle = { error: 'sin WebGL2 o sin EXT_color_buffer_float' };
+    (window as unknown as { __oracle: unknown }).__oracle = { gpu: info, error: 'sin WebGL2 o sin EXT_color_buffer_float' };
     out.textContent = 'Sin WebGL2: no se puede comparar.';
     return;
   }
@@ -1239,7 +1257,7 @@ async function run(): Promise<void> {
     shots[sc.name] = { cpu: toPng(cpuFinal), gpu: toPng(gFinal), diff: toPng(diffMask(cpuFinal, gFinal)), colorDiff: toPng(diffMask(parts.view, gColor)) };
     out.textContent += `  ${r.pass ? 'BIEN' : 'MAL '} difieren ${(r.share * 100).toFixed(3)} % (${r.differ}), color>2: ${r.colorOff}, luz a 1 nivel: ${r.mulOff1}, a más: ${r.mulOff2}, add a más: ${r.addOff2}, máx ${r.maxFinal}\n`;
   }
-  (window as unknown as { __oracle: unknown }).__oracle = { results, pass: results.every((r) => r.pass), shots };
+  (window as unknown as { __oracle: unknown }).__oracle = { gpu: info, results, pass: results.every((r) => r.pass), shots };
   out.textContent += results.every((r) => r.pass) ? '\nTODO BIEN\n' : '\nHAY FALLOS\n';
 }
 

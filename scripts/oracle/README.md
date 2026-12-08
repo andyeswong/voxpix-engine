@@ -40,6 +40,11 @@ El resultado queda en `window.__oracle`: `pass`, `results` (una fila por escena)
     PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
     $PS -NoProfile -ExecutionPolicy Bypass -File 'C:\...\oracle.ps1' -Url 'http://<host>:5190/oraculo.html' -Out 'C:\...\oracle.json' [-Gpu] < /dev/null
 
+Con `-Ref 'C:\...\referencia.json'` compara el adaptador: cada pase guarda en `__oracle.gpu` el renderer y el vendor de
+WebGL (`WEBGL_debug_renderer_info`) y el user agent, y el script avisa si no son los de la referencia. Un pase con
+otro adaptador u otra versión de Edge puede mover píxeles sin que cambie el código (pasó el 2026-12-07: el mismo commit
+dio ±1 en 286 de 334 escenas de un pase al siguiente).
+
 Sin `-Gpu`, Edge usa SwiftShader (WebGL2 por software). Sirve para comprobar que el resultado es correcto, no para medir rendimiento.
 
 **La referencia es con `-Gpu`.** Las pasadas que valen (97/97 el 2026-11-16) y las imágenes con las que se compara byte

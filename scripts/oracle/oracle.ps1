@@ -1,6 +1,8 @@
 # Abre la página del oráculo en Edge sin ventana, espera a window.__oracle y lo guarda en JSON.
 # -Gpu: con la GPU de la máquina (si no, Edge usa SwiftShader, la GPU por software, que también da WebGL2).
-param([string]$Url, [string]$Out, [int]$TimeoutS = 300, [switch]$Gpu)
+# -Ref: un resultado anterior; avisa si este pase usó otro adaptador u otro navegador (entonces lo que cambie puede no
+# ser del código).
+param([string]$Url, [string]$Out, [int]$TimeoutS = 300, [switch]$Gpu, [string]$Ref)
 $ErrorActionPreference = "Stop"
 $port = 9445
 $edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
@@ -39,6 +41,17 @@ if (-not $val) {
   $val = (@{ error = "timeout"; text = $txt.result.result.value } | ConvertTo-Json -Compress)
 }
 [IO.File]::WriteAllText($Out, $val)
+# El adaptador va al principio del JSON (la referencia pesa cientos de MB: no se parsea entera)
+function GpuOf([string]$s) { $m = [regex]::Match($s, '"gpu":\{[^}]*\}'); if ($m.Success) { $m.Value } else { "" } }
+function HeadOf([string]$path) { $r = New-Object IO.StreamReader($path); $b = New-Object char[] 8192; $n = $r.ReadBlock($b, 0, 8192); $r.Close(); New-Object string($b, 0, $n) }
+$cur = GpuOf $val.Substring(0, [Math]::Min(8192, $val.Length))
+"adaptador: $cur"
+if ($Ref) {
+  $old = GpuOf (HeadOf $Ref)
+  if (-not $old) { "AVISO: la referencia no dice su adaptador (es de antes de que se guardara)" }
+  elseif ($old -ne $cur) { "AVISO: otro adaptador o navegador que la referencia; lo que cambie puede ser de la GPU y no del codigo"; "  referencia: $old" }
+  else { "mismo adaptador y navegador que la referencia" }
+}
 try { $ws.Abort() } catch {}
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*voxpix-oracle*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
