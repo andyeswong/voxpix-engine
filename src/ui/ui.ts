@@ -19,7 +19,9 @@ export interface Nine { image: UiImage; src?: readonly [number, number, number, 
 export interface Paint { fill?: Color | null; border?: Color | null; image?: UiImage; src?: readonly [number, number, number, number]; nine?: Nine; tint?: Color; text?: Color }
 export interface ButtonStyle { normal: Paint; hover?: Paint; pressed?: Paint; disabled?: Paint; selected?: Paint; focus?: Color | null; font?: BitmapFont }
 export interface ButtonState { clicked: boolean; hover: boolean; pressed: boolean; focused: boolean }
-export interface TextOpts { color?: Color; font?: BitmapFont; width?: number; align?: 'left' | 'center' | 'right'; outline?: Color | null; shadow?: Color | null }
+// scale: el texto a esa escala entera (x2, x3 con una fuente de mapa de bits), además de la de la interfaz: glifos,
+// contorno, sombra, width (unidades de la interfaz) y lo que devuelve text, todo por scale
+export interface TextOpts { color?: Color; font?: BitmapFont; width?: number; align?: 'left' | 'center' | 'right'; outline?: Color | null; shadow?: Color | null; scale?: number }
 export interface UiInput {
   x: number; y: number;         // el puntero, en píxeles del cuadro
   down: boolean;                // botón (o dedo) abajo
@@ -129,13 +131,19 @@ export class Ui {
     N[o + 1] = x0; N[o + 2] = y0; N[o + 3] = x1; N[o + 4] = y1; N[o + 5] = pack(color); N[o + 6] = s;
   }
   pixel(x: number, y: number, color: Color): void { this.rect(x, y, 1, 1, color); }
-  // Una imagen (o el recorte src de ella) en (x, y), a la escala de la interfaz por `scale`
-  image(img: UiImage, x: number, y: number, opts: { src?: readonly [number, number, number, number]; tint?: Color; scale?: number } = {}): void {
+  // Una imagen (o el recorte src de ella) en (x, y), a la escala de la interfaz por `scale`. Con w y h (unidades de la
+  // interfaz), a ese recuadro, también encogiendo, con el vecino más cercano como drawImage de un canvas con
+  // imageSmoothingEnabled = false (la misma cuenta en coma fija 16.16: un icono de 16 a 8, o a su casilla)
+  image(img: UiImage, x: number, y: number, opts: { src?: readonly [number, number, number, number]; tint?: Color; scale?: number; w?: number; h?: number } = {}): void {
     const s = this.scale * Math.max(1, Math.floor(opts.scale ?? 1));
     const [sx, sy, sw, sh] = opts.src ?? [0, 0, img.w, img.h];
-    const o = this.push(OP_IMAGE, img, null, x * this.scale, y * this.scale, x * this.scale + sw * s - 1, y * this.scale + sh * s - 1);
+    const fit = opts.w !== undefined || opts.h !== undefined;
+    const dw = fit ? Math.max(0, Math.round((opts.w ?? sw) * this.scale)) : sw * s, dh = fit ? Math.max(0, Math.round((opts.h ?? sh) * this.scale)) : sh * s;
+    if (!dw || !dh) return;
+    const o = this.push(OP_IMAGE, img, null, x * this.scale, y * this.scale, x * this.scale + dw - 1, y * this.scale + dh - 1);
     const N = this.cur.num;
     N[o + 1] = x * this.scale; N[o + 2] = y * this.scale; N[o + 3] = sx; N[o + 4] = sy; N[o + 5] = sw; N[o + 6] = sh; N[o + 7] = s; N[o + 8] = pack(opts.tint ?? [255, 255, 255, 255]);
+    N[o + 9] = fit ? 1 : 0; N[o + 10] = dw; N[o + 11] = dh;
   }
   // Un 9-slice estirado a w x h: las esquinas tal cual, los lados y el centro estirados (o en mosaico)
   nine(n: Nine, x: number, y: number, w: number, h: number, tint?: Color): void {
@@ -150,15 +158,17 @@ export class Ui {
   // Texto en (x, y) (lo alto de la primera línea). Con width, cortado por palabras y alineado en ese ancho. Devuelve lo que
   // ocupa (unidades de la interfaz)
   text(s: string, x: number, y: number, opts: TextOpts = {}): { w: number; h: number } {
-    const f = opts.font ?? this.theme.font, sc = this.scale, m = measure(f, s, opts.width);
+    // (ts: la escala del texto; sc, la de un píxel de la fuente en píxeles del cuadro; width, en píxeles de la fuente)
+    const ts = Math.max(1, Math.floor(opts.scale ?? 1)), f = opts.font ?? this.theme.font, sc = this.scale * ts;
+    const fw = opts.width === undefined ? undefined : Math.floor(opts.width / ts), m = measure(f, s, fw);
     const ext = opts.outline ? 1 : opts.shadow ? 1 : 0;
-    const bw = opts.width ?? m.w;
-    const x0 = (x - (opts.outline ? 1 : 0)) * sc, y0 = (y - (opts.outline ? 1 : 0)) * sc;
-    const o = this.push(OP_TEXT, f, s, x0, y0, (x + Math.max(bw, m.w) + ext) * sc - 1, (y + m.h + ext) * sc - 1);
+    const bw = fw ?? m.w;
+    const x0 = x * this.scale - (opts.outline ? sc : 0), y0 = y * this.scale - (opts.outline ? sc : 0);
+    const o = this.push(OP_TEXT, f, s, x0, y0, x * this.scale + (Math.max(bw, m.w) + ext) * sc - 1, y * this.scale + (m.h + ext) * sc - 1);
     const N = this.cur.num;
-    N[o + 1] = x * sc; N[o + 2] = y * sc; N[o + 3] = opts.width ?? -1; N[o + 4] = opts.align === 'center' ? 1 : opts.align === 'right' ? 2 : 0;
+    N[o + 1] = x * this.scale; N[o + 2] = y * this.scale; N[o + 3] = fw ?? -1; N[o + 4] = opts.align === 'center' ? 1 : opts.align === 'right' ? 2 : 0;
     N[o + 5] = pack(opts.color ?? this.theme.text); N[o + 6] = pack(opts.outline); N[o + 7] = pack(opts.shadow); N[o + 8] = sc;
-    return { w: m.w, h: m.h };
+    return { w: m.w * ts, h: m.h * ts };
   }
   // Recorta lo que se pinte después (hasta unclip) al recuadro
   clip(x: number, y: number, w: number, h: number): void {
@@ -376,6 +386,7 @@ function raster(C: Cmds, L: UiLayer, X0: number, Y0: number, X1: number, Y1: num
     const clip = CLIP; clip[0] = cx0; clip[1] = cy0; clip[2] = cx1; clip[3] = cy1;
     if (op === OP_RECT) drawRect(L, clip, N[o + 1]!, N[o + 2]!, N[o + 3]!, N[o + 4]!, N[o + 5]!, N[o + 6]!, N[o + 7]!);
     else if (op === OP_LINE) drawLine(L, clip, N[o + 1]!, N[o + 2]!, N[o + 3]!, N[o + 4]!, N[o + 5]!, N[o + 6]!);
+    else if (op === OP_IMAGE && N[o + 9]) blitFit(L, clip, C.ref[i] as UiImage, N[o + 3]!, N[o + 4]!, N[o + 5]!, N[o + 6]!, N[o + 1]!, N[o + 2]!, N[o + 10]!, N[o + 11]!, N[o + 8]!);
     else if (op === OP_IMAGE) blit(L, clip, C.ref[i] as UiImage, N[o + 3]!, N[o + 4]!, N[o + 5]!, N[o + 6]!, N[o + 1]!, N[o + 2]!, N[o + 5]! * N[o + 7]!, N[o + 6]! * N[o + 7]!, N[o + 7]!, N[o + 8]!, 0);
     else if (op === OP_NINE) drawNine(L, clip, C.ref[i] as UiImage, N, o);
     else if (op === OP_TEXT) drawText(L, clip, C.ref[i] as BitmapFont, C.str[i]!, N, o);
@@ -441,6 +452,30 @@ function blit(L: UiLayer, clip: Int32Array, img: UiImage, sx: number, sy: number
       const ux = Math.floor((x - dx) / s);
       const tx = tile ? ux % sw : unitsW === sw ? ux : Math.min(sw - 1, Math.floor((ux * sw) / Math.max(1, unitsW)));
       const q = (row + sx + tx) * 4, al = img.rgba[q + 3]!;
+      if (!al) continue;
+      if (plain) put(L.rgba, (y * L.w + x) * 4, img.rgba[q]!, img.rgba[q + 1]!, img.rgba[q + 2]!, al);
+      else put(L.rgba, (y * L.w + x) * 4, Math.floor((img.rgba[q]! * tr + 127) / 255), Math.floor((img.rgba[q + 1]! * tg + 127) / 255), Math.floor((img.rgba[q + 2]! * tb + 127) / 255), Math.floor((al * ta + 127) / 255));
+    }
+  }
+}
+// El recorte (sx, sy, sw, sh) a un recuadro de dw x dh píxeles en (dx, dy), con el vecino más cercano como drawImage de un
+// canvas con imageSmoothingEnabled = false: la escala en coma fija 16.16 (floor(sw * 65536 / dw)) y el píxel de origen del
+// centro de cada píxel de destino, floor((2i + 1) * escala / 131072). Medido en Edge 158 en 10 parejas de tamaños (16 a 8,
+// 5, 3 y 11; 7 a 12; 13 a 9...): con la cuenta en coma flotante, en 16 a 5, 3 y 11 un centro que cae justo en el borde
+// salía en el píxel de arriba, y Edge da el de abajo
+export function fitIndex(i: number, src: number, dst: number): number {
+  const k = Math.floor((src * 65536) / dst);
+  return Math.min(src - 1, Math.floor(((2 * i + 1) * k) / 131072));
+}
+function blitFit(L: UiLayer, clip: Int32Array, img: UiImage, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, tint: number): void {
+  if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+  const a = Math.max(dx, clip[0]!), b = Math.max(dy, clip[1]!), e = Math.min(dx + dw - 1, clip[2]!), f = Math.min(dy + dh - 1, clip[3]!);
+  if (a > e || b > f) return;
+  const tr = R(tint), tg = G(tint), tb = B(tint), ta = A(tint), plain = tint === 0xffffffff;
+  for (let y = b; y <= f; y++) {
+    const row = (sy + fitIndex(y - dy, sh, dh)) * img.w;
+    for (let x = a; x <= e; x++) {
+      const q = (row + sx + fitIndex(x - dx, sw, dw)) * 4, al = img.rgba[q + 3]!;
       if (!al) continue;
       if (plain) put(L.rgba, (y * L.w + x) * 4, img.rgba[q]!, img.rgba[q + 1]!, img.rgba[q + 2]!, al);
       else put(L.rgba, (y * L.w + x) * 4, Math.floor((img.rgba[q]! * tr + 127) / 255), Math.floor((img.rgba[q + 1]! * tg + 127) / 255), Math.floor((img.rgba[q + 2]! * tb + 127) / 255), Math.floor((al * ta + 127) / 255));

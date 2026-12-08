@@ -6,7 +6,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { encodePNG } from '../src/core/png';
 import { decodePNG, decodePNGAsync, type UiImage } from '../src/ui/png';
 import { defaultFont, smallFont, measure, wrap, lineWidth, glyphOf, fontToSheet, fontFromSheet } from '../src/ui/font';
-import { Ui, uiScale, anchor, applyUi, type UiInput } from '../src/ui/ui';
+import { Ui, uiScale, anchor, applyUi, fitIndex, type UiInput } from '../src/ui/ui';
 
 const inflate = (d: Uint8Array) => new Uint8Array(inflateSync(d));
 
@@ -336,3 +336,55 @@ describe('interfaz: controles y entrada', () => {
     expect(Array.from(g)).toEqual(new Array(32).fill(9));
   });
 });
+
+// Lo que da drawImage de un canvas con imageSmoothingEnabled = false (Edge 158, sin ventana) al escalar una imagen de s
+// píxeles a d: el píxel de origen de cada píxel de destino (medido; con la cuenta en coma flotante, 16 a 5, 3 y 11 salen
+// distintos en un píxel justo en el borde)
+const DRAWIMAGE: Record<string, number[]> = { '16->8': [1, 3, 5, 7, 9, 11, 13, 15], '16->5': [1, 4, 7, 11, 14], '7->12': [0, 0, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6], '8->16': [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7], '16->3': [2, 7, 13], '5->7': [0, 1, 1, 2, 3, 3, 4], '13->9': [0, 2, 3, 5, 6, 7, 9, 10, 12], '16->11': [0, 2, 3, 5, 6, 7, 9, 10, 12, 13, 15], '3->8': [0, 0, 0, 1, 1, 2, 2, 2], '10->4': [1, 3, 6, 8] };
+
+describe('interfaz: imagen a un recuadro y texto a escala', () => {
+  it('fitIndex da lo mismo que drawImage del navegador sin suavizado, encogiendo y agrandando', () => {
+    for (const [k, want] of Object.entries(DRAWIMAGE)) {
+      const [s, d] = k.split('->').map(Number) as [number, number];
+      expect([k, Array.from({ length: d }, (_, i) => fitIndex(i, s, d))]).toEqual([k, want]);
+    }
+  });
+
+  it('image con w y h: cada píxel del recuadro es el del origen que da fitIndex (16 a 8, 5 y 11), también a escala 2; sin ellos, como siempre', () => {
+    // 16 x 16 con un color por píxel: x en el rojo, y en el verde
+    const N = 16, rgba = new Uint8ClampedArray(N * N * 4);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) rgba.set([x * 10, y * 10, 7, 255], (y * N + x) * 4);
+    const img: UiImage = { w: N, h: N, rgba };
+    for (const scale of [1, 2]) for (const [w, h] of [[8, 8], [5, 5], [11, 7]] as const) {
+      const L = frame(new Ui(), inp(), (u) => u.image(img, 3, 2, { w, h }), 80, 60, scale);
+      const dw = w * scale, dh = h * scale, x0 = 3 * scale, y0 = 2 * scale;
+      for (let j = 0; j < dh; j++) for (let i = 0; i < dw; i++) {
+        const q = ((y0 + j) * L.w + x0 + i) * 4;
+        expect([scale, w, i, j, L.rgba[q], L.rgba[q + 1]]).toEqual([scale, w, i, j, fitIndex(i, N, dw) * 10, fitIndex(j, N, dh) * 10]);
+      }
+      // (nada fuera del recuadro)
+      expect(L.rgba[((y0 + dh) * L.w + x0) * 4 + 3]).toBe(0);
+      expect(L.rgba[(y0 * L.w + x0 + dw) * 4 + 3]).toBe(0);
+    }
+    // Con src: el recorte, encogido
+    const C = frame(new Ui(), inp(), (u) => u.image(img, 0, 0, { src: [8, 4, 8, 8], w: 4, h: 4 }));
+    expect([C.rgba[0], C.rgba[1]]).toEqual([(8 + fitIndex(0, 8, 4)) * 10, (4 + fitIndex(0, 8, 4)) * 10]);
+    // Sin w ni h: el tamaño natural por scale, como siempre
+    const A = frame(new Ui(), inp(), (u) => u.image(img, 0, 0, { scale: 2 })), Bq = frame(new Ui(), inp(), (u) => u.image(img, 0, 0, { w: 32, h: 32 }));
+    expect(Array.from(A.rgba)).toEqual(Array.from(Bq.rgba));
+  });
+
+  it('text con scale 2: los mismos píxeles que el texto a escala de interfaz 2, y mide el doble', () => {
+    const draw = (u: Ui, ts: number, sc: number) => u.text('Hola, ñandú', 4 / sc, 3 / sc, { color: [250, 240, 230], outline: [0, 0, 0], ...(ts > 1 ? { scale: ts } : {}) });
+    let m2 = { w: 0, h: 0 }, m1 = { w: 0, h: 0 };
+    const A = frame(new Ui(), inp(), (u) => { m2 = draw(u, 2, 1); }, 160, 90, 1);
+    const Bq = frame(new Ui(), inp(), (u) => { m1 = draw(u, 1, 2); }, 160, 90, 2);
+    expect(Array.from(A.rgba)).toEqual(Array.from(Bq.rgba));
+    expect([m2.w, m2.h]).toEqual([m1.w * 2, m1.h * 2]);
+    // y con width: cortado en el mismo sitio (width en unidades de la interfaz)
+    const W2 = frame(new Ui(), inp(), (u) => u.text('una frase que se corta', 2, 2, { width: 60, scale: 2 }), 160, 90, 1);
+    const W1 = frame(new Ui(), inp(), (u) => u.text('una frase que se corta', 1, 1, { width: 30 }), 160, 90, 2);
+    expect(Array.from(W2.rgba)).toEqual(Array.from(W1.rgba));
+  });
+});
+

@@ -2111,11 +2111,16 @@ centro. Así sirve en apaisado y en vertical.
 
 **Dibujo.**
 - `rect` (relleno y borde de 1), `line` (Bresenham) y `pixel`.
-- `image(img, x, y, { src, tint, scale })`: una imagen o un recorte, con escala entera y tinte (multiplica).
+- `image(img, x, y, { src, tint, scale, w, h })`: una imagen o un recorte, con escala entera y tinte (multiplica). Con `w` y
+  `h` (unidades de la interfaz), a ese recuadro, también encogiendo, con el vecino más cercano igual que `drawImage` de un
+  canvas con `imageSmoothingEnabled = false`: la misma cuenta en coma fija 16.16 (`fitIndex`), medida contra Edge píxel a
+  píxel (en coma flotante, un centro justo en el borde salía en otro píxel).
 - `nine({ image, src, l, t, r, b, center }, x, y, w, h, tint)`: las esquinas tal cual; los lados y el centro estirados
   al vecino más cercano, o en mosaico con `center: 'tile'`.
-- `text(s, x, y, { font, color, width, align, outline, shadow })`: con `width`, cortado por palabras (una palabra más
+- `text(s, x, y, { font, color, width, align, outline, shadow, scale })`: con `width`, cortado por palabras (una palabra más
   ancha, por letras) y alineado en ese ancho; contorno y sombra de 1. Por punto de código; lo que no tiene glifo, '?'.
+  Con `scale` (entero), el texto a esa escala además de la de la interfaz: glifos, contorno, sombra, `width` y lo que
+  devuelve, todo por `scale`.
 - `clip` / `unclip`: recorta lo de en medio a un recuadro (anidados).
 - `paint(pintura, x, y, w, h)`: el relleno, la imagen o el 9-slice, y el borde encima.
 

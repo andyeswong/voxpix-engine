@@ -123,7 +123,7 @@ interface Scenario {
   // La interfaz (Frame2DOptions.ui): el ejemplo de src/samples/interfaz.ts en esa pestaña y a esa escala, con el puntero sobre
   // una casilla (su tooltip) si hover. Además del cuadro: una interfaz quieta no sube nada a la GPU, y con el puntero movido
   // sube solo lo que cambió (y ese cuadro también, CPU contra GPU)
-  ui?: { tab?: number; scale?: number; hover?: boolean };
+  ui?: { tab?: number; scale?: number; hover?: boolean; extras?: boolean };
   veg?: boolean;          // con vegetación (vegetate): follaje con luz horneada y dinámica, y sumergido en el lago
   glass?: boolean;        // con mamparas de vidrio (glaze) alrededor de la salida
   highlight?: (w: World) => [number, number, number, number, number, number];   // resaltar esa caja del mundo
@@ -597,6 +597,8 @@ SCENARIOS.push({ name: 'hojas que caen, la ventana corrida y vuelta', theme: 'me
 for (const q of [0, 1, 2, 3] as Quarter[]) SCENARIOS.push({ name: `velo de carga, giro ${q}`, theme: 'medieval', pos: [172, 170], quarter: q, ticks: 120, velo: { tex: true, hole: true, frames: 3 } });
 for (const q of [0, 1] as Quarter[]) SCENARIOS.push({ name: `interfaz sobre el mundo, giro ${q}`, theme: 'medieval', pos: [172, 170], quarter: q, ticks: 120, ui: { tab: q, hover: true } });
 SCENARIOS.push({ name: 'interfaz a escala 2, notas', theme: 'medieval', ticks: 120, ui: { tab: 2, scale: 2, hover: true } });
+// Iconos a un recuadro (encogidos y agrandados) y texto a escala 2 y 3, a escala de interfaz 1 y 2
+for (const scale of [1, 2]) SCENARIOS.push({ name: `interfaz con iconos a recuadro y texto x2 x3, escala ${scale}`, theme: 'medieval', ticks: 120, ui: { tab: 0, scale, extras: true } });
 SCENARIOS.push({ name: 'interfaz sobre el velo de carga y el hueco del jugador', theme: 'medieval', pos: [172, 170], ticks: 120, velo: { tex: true, hole: true, frames: 3 }, ui: { tab: 0, hover: true } });
 SCENARIOS.push({ name: 'interfaz sin luces y fondo transparente', theme: 'medieval', ticks: 120, lights: false, clearBg: true, ui: { tab: 1, hover: true } });
 SCENARIOS.push({ name: 'interfaz con niebla, cielo y corte', theme: 'medieval', cave: true, fog: true, pos: [172, 170], ticks: 120, section: { width: 64, painter: true, z: 1 }, ui: { tab: 0 } });
@@ -901,6 +903,7 @@ async function run(): Promise<void> {
     if (sc.ui) {
       const U = new Ui(), S = sampleState(), sc2 = sc.ui.scale ?? 1;
       S.tab = sc.ui.tab ?? 0;
+      if (sc.ui.extras) S.extras = true;
       uiOf = (x, y) => { U.begin({ x, y, down: false, pressed: false, released: false, keys: [] }, VW, VH, sc2); sampleUi(U, S); return U.end(); };
       if (sc.ui.hover) for (let y = 0; y < VH && hoverAt[0] < 0; y += 2) for (let x = 0; x < VW && hoverAt[0] < 0; x += 2) {
         uiOf(x, y);

@@ -6,7 +6,8 @@ import type { Ui, Nine, ButtonStyle } from '../ui/ui';
 import { anchor } from '../ui/ui';
 import { smallFont } from '../ui/font';
 
-export interface SampleState { tab: number; count: number; life: number; sound: boolean; picked: number }
+// extras: además, iconos a un recuadro (encogidos y agrandados, image con w y h) y texto a escala 2 y 3 (TextOpts.scale)
+export interface SampleState { tab: number; count: number; life: number; sound: boolean; picked: number; extras?: boolean }
 export const sampleState = (): SampleState => ({ tab: 0, count: 3, life: 7, sound: true, picked: -1 });
 
 // Una imagen de pixel art hecha con una función (x, y) -> color o null
@@ -39,6 +40,13 @@ export function sampleUi(ui: Ui, s: SampleState): void {
   ui.bar(bar.x, bar.y, bar.w, bar.h, s.life, 10);
   const st = `vida ${s.life}/10`;
   ui.text(st, bar.x + bar.w + 3, bar.y - 1, { font: smallFont(), outline: [0, 0, 0] });
+  if (s.extras) {
+    // Los iconos de 10 x 10 a recuadros de 7, 5 y 13 (vecino más cercano, como drawImage sin suavizado) y texto x2 y x3
+    let ex = 4;
+    for (const [i, d] of [[0, 7], [1, 5], [2, 13], [0, 3]] as const) { ui.image(ICONS[i]!, ex, 14, { w: d, h: d }); ex += d + 2; }
+    ui.text('x2', 4, 30, { scale: 2, outline: [0, 0, 0] });
+    ui.text('x3', 22, 28, { scale: 3, color: [255, 220, 120], shadow: [0, 0, 0] });
+  }
   // El panel: abajo en vertical, a la derecha en apaisado
   const pw = portrait ? Math.min(A.w - 8, 150) : Math.min(150, A.w - 8), ph = portrait ? Math.min(A.h - 24, 120) : Math.min(A.h - 24, 120);
   const P = anchor(A, portrait ? 'bottom' : 'right', pw, ph, 4);
