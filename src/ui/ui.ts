@@ -117,8 +117,10 @@ export class Ui {
     c.box[i * 4] = x0; c.box[i * 4 + 1] = y0; c.box[i * 4 + 2] = x1; c.box[i * 4 + 3] = y1;
     return o;
   }
+  // (las coordenadas van a unidades enteras con floor: los bordes, no el ancho, para que lo contiguo siga contiguo)
   rect(x: number, y: number, w: number, h: number, fill?: Color | null, border?: Color | null): void {
     const s = this.scale;
+    w = Math.floor(x + w) - Math.floor(x); h = Math.floor(y + h) - Math.floor(y); x = Math.floor(x); y = Math.floor(y);
     if (w <= 0 || h <= 0 || (!fill && !border)) return;
     const o = this.push(OP_RECT, null, null, x * s, y * s, (x + w) * s - 1, (y + h) * s - 1);
     const N = this.cur.num;
@@ -126,6 +128,7 @@ export class Ui {
   }
   line(x0: number, y0: number, x1: number, y1: number, color: Color): void {
     const s = this.scale;
+    x0 = Math.floor(x0); y0 = Math.floor(y0); x1 = Math.floor(x1); y1 = Math.floor(y1);
     const o = this.push(OP_LINE, null, null, Math.min(x0, x1) * s, Math.min(y0, y1) * s, (Math.max(x0, x1) + 1) * s - 1, (Math.max(y0, y1) + 1) * s - 1);
     const N = this.cur.num;
     N[o + 1] = x0; N[o + 2] = y0; N[o + 3] = x1; N[o + 4] = y1; N[o + 5] = pack(color); N[o + 6] = s;
@@ -136,6 +139,7 @@ export class Ui {
   // imageSmoothingEnabled = false (la misma cuenta en coma fija 16.16: un icono de 16 a 8, o a su casilla)
   image(img: UiImage, x: number, y: number, opts: { src?: readonly [number, number, number, number]; tint?: Color; scale?: number; w?: number; h?: number } = {}): void {
     const s = this.scale * Math.max(1, Math.floor(opts.scale ?? 1));
+    x = Math.floor(x); y = Math.floor(y);
     const [sx, sy, sw, sh] = opts.src ?? [0, 0, img.w, img.h];
     const fit = opts.w !== undefined || opts.h !== undefined;
     const dw = fit ? Math.max(0, Math.round((opts.w ?? sw) * this.scale)) : sw * s, dh = fit ? Math.max(0, Math.round((opts.h ?? sh) * this.scale)) : sh * s;
@@ -148,6 +152,7 @@ export class Ui {
   // Un 9-slice estirado a w x h: las esquinas tal cual, los lados y el centro estirados (o en mosaico)
   nine(n: Nine, x: number, y: number, w: number, h: number, tint?: Color): void {
     const s = this.scale;
+    w = Math.floor(x + w) - Math.floor(x); h = Math.floor(y + h) - Math.floor(y); x = Math.floor(x); y = Math.floor(y);
     if (w <= 0 || h <= 0) return;
     const [sx, sy, sw, sh] = n.src ?? [0, 0, n.image.w, n.image.h];
     const o = this.push(OP_NINE, n.image, null, x * s, y * s, (x + w) * s - 1, (y + h) * s - 1);
@@ -160,6 +165,7 @@ export class Ui {
   text(s: string, x: number, y: number, opts: TextOpts = {}): { w: number; h: number } {
     // (ts: la escala del texto; sc, la de un píxel de la fuente en píxeles del cuadro; width, en píxeles de la fuente)
     const ts = Math.max(1, Math.floor(opts.scale ?? 1)), f = opts.font ?? this.theme.font, sc = this.scale * ts;
+    x = Math.floor(x); y = Math.floor(y);
     const fw = opts.width === undefined ? undefined : Math.floor(opts.width / ts), m = measure(f, s, fw);
     const ext = opts.outline ? 1 : opts.shadow ? 1 : 0;
     const bw = fw ?? m.w;
@@ -173,6 +179,7 @@ export class Ui {
   // Recorta lo que se pinte después (hasta unclip) al recuadro
   clip(x: number, y: number, w: number, h: number): void {
     const s = this.scale;
+    w = Math.floor(x + w) - Math.floor(x); h = Math.floor(y + h) - Math.floor(y); x = Math.floor(x); y = Math.floor(y);
     const o = this.push(OP_CLIP, null, null, x * s, y * s, (x + w) * s - 1, (y + h) * s - 1);
     const N = this.cur.num;
     N[o + 1] = x * s; N[o + 2] = y * s; N[o + 3] = w * s; N[o + 4] = h * s;

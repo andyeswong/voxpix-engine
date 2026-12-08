@@ -2107,7 +2107,8 @@ construcción. La GPU sube la capa entera la primera vez o si se salta versiones
 **Unidades.** Un píxel de la interfaz es `scale` x `scale` píxeles del cuadro, es decir, del mundo: nada de resolución
 propia. `uiScale(vw, vh, [w, h])` da la escala entera más grande con la que cabe una interfaz de w x h; `ui.area` es el
 cuadro en unidades de la interfaz; `anchor(área, sitio, w, h, margen)` pega un recuadro a una esquina, un borde o el
-centro. Así sirve en apaisado y en vertical.
+centro. Así sirve en apaisado y en vertical. Las coordenadas que no son enteras van a la unidad con `floor`: en un
+recuadro, sus dos bordes (no el ancho), para que dos recuadros contiguos con el borde en ,5 no dejen hueco ni se pisen.
 
 **Dibujo.**
 - `rect` (relleno y borde de 1), `line` (Bresenham) y `pixel`.

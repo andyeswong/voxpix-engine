@@ -375,7 +375,7 @@ describe('interfaz: imagen a un recuadro y texto a escala', () => {
   });
 
   it('text con scale 2: los mismos píxeles que el texto a escala de interfaz 2, y mide el doble', () => {
-    const draw = (u: Ui, ts: number, sc: number) => u.text('Hola, ñandú', 4 / sc, 3 / sc, { color: [250, 240, 230], outline: [0, 0, 0], ...(ts > 1 ? { scale: ts } : {}) });
+    const draw = (u: Ui, ts: number, sc: number) => u.text('Hola, ñandú', 4 / sc, 2 / sc, { color: [250, 240, 230], outline: [0, 0, 0], ...(ts > 1 ? { scale: ts } : {}) });
     let m2 = { w: 0, h: 0 }, m1 = { w: 0, h: 0 };
     const A = frame(new Ui(), inp(), (u) => { m2 = draw(u, 2, 1); }, 160, 90, 1);
     const Bq = frame(new Ui(), inp(), (u) => { m1 = draw(u, 1, 2); }, 160, 90, 2);
@@ -388,3 +388,35 @@ describe('interfaz: imagen a un recuadro y texto a escala', () => {
   });
 });
 
+
+describe('interfaz: coordenadas que no son enteras', () => {
+  // Cada primitiva por separado, en (x, y) y en (x + d, y + d) con d < 1: lo mismo que en floor
+  const img: UiImage = { w: 3, h: 2, rgba: new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 9, 9, 9, 255, 200, 100, 50, 255, 255, 255, 255, 128]) };
+  const nine = { image: { w: 5, h: 5, rgba: new Uint8ClampedArray(100).map((_, i) => (i * 37) % 256 | (i % 4 === 3 ? 255 : 0)) }, l: 2, t: 2, r: 2, b: 2 };
+  const prims: Record<string, (u: Ui, x: number, y: number) => void> = {
+    rect: (u, x, y) => u.rect(x, y, 7, 5, [200, 60, 60], [20, 200, 20]),
+    line: (u, x, y) => u.line(x, y, x + 9, y + 4, [250, 250, 0]),
+    image: (u, x, y) => u.image(img, x, y, { scale: 2 }),
+    imageFit: (u, x, y) => u.image(img, x, y, { w: 7, h: 3 }),
+    nine: (u, x, y) => u.nine(nine, x, y, 11, 8),
+    text: (u, x, y) => u.text('Ab ñ', x, y, { outline: [0, 0, 0] }),
+    clip: (u, x, y) => { u.clip(x, y, 4, 3); u.rect(0, 0, 40, 40, [90, 90, 255]); u.unclip(); },
+  };
+  for (const [name, draw] of Object.entries(prims)) {
+    it(`${name}: en (3,5 , 13,5) y (3,9 , 13,25) lo mismo que en (3, 13), a escala 1 y 2`, () => {
+      for (const sc of [1, 2]) {
+        const want = Array.from(frame(new Ui(), inp(), (u) => draw(u, 3, 13), 64, 48, sc).rgba);
+        expect(want.some((v) => v)).toBe(true);
+        for (const [x, y] of [[3.5, 13.5], [3.9, 13.25]] as const)
+          expect(Array.from(frame(new Ui(), inp(), (u) => draw(u, x, y), 64, 48, sc).rgba)).toEqual(want);
+      }
+    });
+  }
+  it('rect: los bordes van con floor, no el ancho; dos recuadros contiguos con bordes en ,5 no dejan hueco ni se pisan', () => {
+    const A = frame(new Ui(), inp(), (u) => { u.rect(0, 0, 1.5, 1, [255, 0, 0, 128]); u.rect(1.5, 0, 1.5, 1, [255, 0, 0, 128]); }, 8, 2);
+    const B = frame(new Ui(), inp(), (u) => u.rect(0, 0, 3, 1, [255, 0, 0, 128]), 8, 2);
+    expect(Array.from(A.rgba)).toEqual(Array.from(B.rgba));
+    const C = frame(new Ui(), inp(), (u) => u.rect(0.5, 0, 2.5, 1, [255, 0, 0]), 8, 2);
+    expect([0, 1, 2, 3].map((x) => C.rgba[x * 4 + 3])).toEqual([255, 255, 255, 0]);
+  });
+});
