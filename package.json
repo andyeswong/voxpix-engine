@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "files": [
+    "src",
+    "vendor",
+    "models",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
   "imports": {
     "#pxl-core": {
       "types": "./vendor/pxl-core.types.d.ts",
