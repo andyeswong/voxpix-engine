@@ -30,6 +30,8 @@ export interface UiInput {
   keys: readonly string[];      // las teclas pulsadas en este cuadro (KeyboardEvent.key: 'Tab', 'Enter', ' ', 'ArrowLeft'...)
   shift?: boolean;
 }
+// Un degradado radial (Ui.radial): centro, radios y colores en unidades de la interfaz
+export interface RadialFill { cx: number; cy: number; r0?: number; r1: number; inner: Color; outer: Color; steps?: number }
 export interface UiTheme { panel: Paint; button: ButtonStyle; slot: ButtonStyle; tooltip: Paint; text: Color; font: BitmapFont; barBack: Paint; barFill: Paint }
 
 // La capa de un cuadro (Frame2DOptions.ui): RGBA de w x h (sin premultiplicar). version cambia cuando cambia algo; dirty, el
@@ -39,7 +41,7 @@ export interface UiLayer { w: number; h: number; rgba: Uint8ClampedArray; versio
 const pack = (c: Color | null | undefined): number => (c ? ((c[0] & 255) << 24 | (c[1] & 255) << 16 | (c[2] & 255) << 8 | ((c[3] ?? 255) & 255)) >>> 0 : 0);
 
 // ---- las órdenes
-const OP_RECT = 1, OP_LINE = 2, OP_IMAGE = 3, OP_NINE = 4, OP_TEXT = 5, OP_CLIP = 6, OP_UNCLIP = 7;
+const OP_RECT = 1, OP_LINE = 2, OP_IMAGE = 3, OP_NINE = 4, OP_TEXT = 5, OP_CLIP = 6, OP_UNCLIP = 7, OP_RADIAL = 8;
 const NUMS = 14;                // números por orden
 interface Cmds { n: number; num: Float64Array; ref: Array<object | null>; str: Array<string | null>; box: Int32Array }
 const cmds = (cap: number): Cmds => ({ n: 0, num: new Float64Array(cap * NUMS), ref: new Array(cap).fill(null), str: new Array(cap).fill(null), box: new Int32Array(cap * 4) });
@@ -134,6 +136,20 @@ export class Ui {
     N[o + 1] = x0; N[o + 2] = y0; N[o + 3] = x1; N[o + 4] = y1; N[o + 5] = pack(color); N[o + 6] = s;
   }
   pixel(x: number, y: number, color: Color): void { this.rect(x, y, 1, 1, color); }
+  // El recuadro relleno con un degradado radial alrededor de (cx, cy) (unidades de la interfaz, pueden no ser enteras):
+  // inner hasta el radio r0, outer desde r1 y entre los dos la mezcla (también del alfa), cada unidad con el color de su
+  // centro. Con steps, en ese número de escalones (bandas). Fuera del recuadro, nada: la niebla de una linterna es el
+  // cuadro entero con inner transparente
+  radial(x: number, y: number, w: number, h: number, g: RadialFill): void {
+    const s = this.scale;
+    w = Math.floor(x + w) - Math.floor(x); h = Math.floor(y + h) - Math.floor(y); x = Math.floor(x); y = Math.floor(y);
+    if (w <= 0 || h <= 0) return;
+    const o = this.push(OP_RADIAL, null, null, x * s, y * s, (x + w) * s - 1, (y + h) * s - 1);
+    const N = this.cur.num, r0 = Math.max(0, g.r0 ?? 0);
+    N[o + 1] = x * s; N[o + 2] = y * s; N[o + 3] = w * s; N[o + 4] = h * s; N[o + 5] = g.cx; N[o + 6] = g.cy;
+    N[o + 7] = r0; N[o + 8] = g.r1; N[o + 9] = pack(g.inner); N[o + 10] = pack(g.outer);
+    N[o + 11] = Math.max(0, Math.floor(g.steps ?? 0)); N[o + 12] = s;
+  }
   // Una imagen (o el recorte src de ella) en (x, y), a la escala de la interfaz por `scale`. Con w y h (unidades de la
   // interfaz), a ese recuadro, también encogiendo, con el vecino más cercano como drawImage de un canvas con
   // imageSmoothingEnabled = false (la misma cuenta en coma fija 16.16: un icono de 16 a 8, o a su casilla)
@@ -396,6 +412,7 @@ function raster(C: Cmds, L: UiLayer, X0: number, Y0: number, X1: number, Y1: num
     else if (op === OP_IMAGE && N[o + 9]) blitFit(L, clip, C.ref[i] as UiImage, N[o + 3]!, N[o + 4]!, N[o + 5]!, N[o + 6]!, N[o + 1]!, N[o + 2]!, N[o + 10]!, N[o + 11]!, N[o + 8]!);
     else if (op === OP_IMAGE) blit(L, clip, C.ref[i] as UiImage, N[o + 3]!, N[o + 4]!, N[o + 5]!, N[o + 6]!, N[o + 1]!, N[o + 2]!, N[o + 5]! * N[o + 7]!, N[o + 6]! * N[o + 7]!, N[o + 7]!, N[o + 8]!, 0);
     else if (op === OP_NINE) drawNine(L, clip, C.ref[i] as UiImage, N, o);
+    else if (op === OP_RADIAL) drawRadial(L, clip, N, o);
     else if (op === OP_TEXT) drawText(L, clip, C.ref[i] as BitmapFont, C.str[i]!, N, o);
   }
 }
@@ -420,6 +437,26 @@ function fill(L: UiLayer, clip: Int32Array, x0: number, y0: number, x1: number, 
   if (a > e || b > f || !A(c)) return;
   const r = R(c), g = G(c), bl = B(c), al = A(c);
   for (let y = b; y <= f; y++) for (let x = a; x <= e; x++) put(L.rgba, (y * L.w + x) * 4, r, g, bl, al);
+}
+// El degradado radial: por unidad de la interfaz (s x s píxeles), la distancia de su centro al de la orden da la mezcla
+// k / 255 entre inner y outer (enteros, como put)
+function drawRadial(L: UiLayer, clip: Int32Array, N: Float64Array, o: number): void {
+  const X = N[o + 1]!, Y = N[o + 2]!, s = N[o + 12]!;
+  const a = Math.max(X, clip[0]!), b = Math.max(Y, clip[1]!), e = Math.min(X + N[o + 3]! - 1, clip[2]!), f = Math.min(Y + N[o + 4]! - 1, clip[3]!);
+  if (a > e || b > f) return;
+  const cx = N[o + 5]!, cy = N[o + 6]!, r0 = N[o + 7]!, r1 = N[o + 8]!, ci = N[o + 9]!, co = N[o + 10]!, steps = N[o + 11]!;
+  const ir = R(ci), ig = G(ci), ib = B(ci), ia = A(ci), or = R(co), og = G(co), ob = B(co), oa = A(co);
+  for (let py = b; py <= f; py++) {
+    const dy = Math.floor(py / s) + 0.5 - cy;
+    for (let px = a; px <= e; px++) {
+      const dx = Math.floor(px / s) + 0.5 - cx, d = Math.sqrt(dx * dx + dy * dy);
+      let t = d <= r0 ? 0 : d >= r1 ? 1 : (d - r0) / (r1 - r0);
+      if (steps > 0 && t < 1) t = Math.floor(t * steps) / steps;
+      const k = Math.round(t * 255), j = 255 - k;
+      put(L.rgba, (py * L.w + px) * 4, Math.floor((ir * j + or * k + 127) / 255), Math.floor((ig * j + og * k + 127) / 255),
+        Math.floor((ib * j + ob * k + 127) / 255), Math.floor((ia * j + oa * k + 127) / 255));
+    }
+  }
 }
 function drawRect(L: UiLayer, clip: Int32Array, x: number, y: number, w: number, h: number, fc: number, bc: number, s: number): void {
   if (fc) fill(L, clip, x, y, x + w - 1, y + h - 1, fc);

@@ -7,7 +7,8 @@ import { anchor } from '../ui/ui';
 import { smallFont } from '../ui/font';
 
 // extras: además, iconos a un recuadro (encogidos y agrandados, image con w y h) y texto a escala 2 y 3 (TextOpts.scale)
-export interface SampleState { tab: number; count: number; life: number; sound: boolean; picked: number; extras?: boolean }
+// fog: debajo de todo, la niebla de una linterna (radial en bandas, el cuadro entero) y un brillo radial en un recuadro
+export interface SampleState { tab: number; count: number; life: number; sound: boolean; picked: number; extras?: boolean; fog?: boolean }
 export const sampleState = (): SampleState => ({ tab: 0, count: 3, life: 7, sound: true, picked: -1 });
 
 // Una imagen de pixel art hecha con una función (x, y) -> color o null
@@ -35,6 +36,12 @@ const ICONS: UiImage[] = [
 // La interfaz del ejemplo, en el área de `ui` (tras begin)
 export function sampleUi(ui: Ui, s: SampleState): void {
   const A = ui.area, portrait = A.h > A.w;
+  if (s.fog) {
+    // La niebla: transparente alrededor de la luz, más espesa hacia fuera, en 4 bandas; y un brillo cálido que se apaga
+    // en su recuadro (cortado por él)
+    ui.radial(0, 0, A.w, A.h, { cx: A.w * 0.3 + 0.25, cy: A.h * 0.55, r0: 18, r1: Math.max(A.w, A.h) * 0.45, inner: [0, 0, 0, 0], outer: [12, 10, 24, 215], steps: 4 });
+    ui.radial(6, A.h - 34, 44, 26, { cx: 22.5, cy: A.h - 18, r1: 20, inner: [255, 210, 120, 230], outer: [120, 40, 160, 0] });
+  }
   // La barra de vida, arriba a la izquierda, y una línea de estado arriba a la derecha (texto pequeño con contorno)
   const bar = anchor(A, 'top-left', 60, 6, 4);
   ui.bar(bar.x, bar.y, bar.w, bar.h, s.life, 10);

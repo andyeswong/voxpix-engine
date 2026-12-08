@@ -420,3 +420,52 @@ describe('interfaz: coordenadas que no son enteras', () => {
     expect([0, 1, 2, 3].map((x) => C.rgba[x * 4 + 3])).toEqual([255, 255, 255, 0]);
   });
 });
+
+describe('interfaz: degradado radial', () => {
+  // La cuenta de referencia, aparte: t por la distancia del centro de la unidad, k = round(t * 255), mezcla entera
+  const mix = (i: number[], o: number[], t: number) => { const k = Math.round(t * 255); return i.map((v, c) => Math.floor((v * (255 - k) + o[c]! * k + 127) / 255)); };
+  const inner: [number, number, number, number] = [250, 200, 40, 255], outer: [number, number, number, number] = [20, 30, 90, 255];
+  it('inner hasta r0, outer desde r1, la mezcla entre los dos por el centro de cada unidad; el centro puede no ser entero', () => {
+    const L = frame(new Ui(), inp(), (u) => u.radial(0, 0, 12, 3, { cx: 1.25, cy: 1.5, r0: 2, r1: 7, inner, outer }), 16, 4);
+    for (let x = 0; x < 12; x++) for (let y = 0; y < 3; y++) {
+      const d = Math.hypot(x + 0.5 - 1.25, y + 0.5 - 1.5), t = d <= 2 ? 0 : d >= 7 ? 1 : (d - 2) / 5;
+      expect(px(L as unknown as UiImage, x, y)).toEqual(mix(inner, outer, t));
+    }
+    // fuera del recuadro, nada
+    for (let x = 12; x < 16; x++) expect(px(L as unknown as UiImage, x, 0)).toEqual([0, 0, 0, 0]);
+    for (let x = 0; x < 16; x++) expect(px(L as unknown as UiImage, x, 3)).toEqual([0, 0, 0, 0]);
+  });
+  it('el alfa también se mezcla, y encima de lo pintado antes como cualquier color; a escala 2, cada unidad 2 x 2; dentro de un clip, recortado', () => {
+    const fog = { cx: 8, cy: 5, r0: 2, r1: 6, inner: [0, 0, 0, 0] as const, outer: [10, 8, 20, 200] as const };
+    const L = frame(new Ui(), inp(), (u) => { u.rect(0, 0, 16, 10, [200, 100, 50]); u.radial(0, 0, 16, 10, fog); }, 16, 10);
+    expect(px(L as unknown as UiImage, 8, 5)).toEqual([200, 100, 50, 255]);
+    const R1 = frame(new Ui(), inp(), (u) => u.radial(0, 0, 16, 10, fog), 16, 10);
+    const t = (Math.hypot(4.5, 0.5) - 2) / 4, a = mix([0, 0, 0, 0], [10, 8, 20, 200], t);
+    expect(px(R1 as unknown as UiImage, 12, 5)).toEqual(a);
+    expect(a[3]).toBeGreaterThan(0); expect(a[3]).toBeLessThan(200);
+    // sobre el rectángulo: put con ese alfa
+    expect(px(L as unknown as UiImage, 0, 0)).not.toEqual([200, 100, 50, 255]);
+    expect(px(L as unknown as UiImage, 12, 5)).not.toEqual(px(L as unknown as UiImage, 8, 5));
+    const S = frame(new Ui(), inp(), (u) => u.radial(0, 0, 16, 10, fog), 32, 20, 2);
+    for (let y = 0; y < 20; y++) for (let x = 0; x < 32; x++) expect(px(S as unknown as UiImage, x, y)).toEqual(px(R1 as unknown as UiImage, x >> 1, y >> 1));
+    const C = frame(new Ui(), inp(), (u) => { u.clip(3, 2, 5, 4); u.radial(0, 0, 16, 10, fog); u.unclip(); }, 16, 10);
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 16; x++) expect(px(C as unknown as UiImage, x, y)).toEqual(x >= 3 && x < 8 && y >= 2 && y < 6 ? px(R1 as unknown as UiImage, x, y) : [0, 0, 0, 0]);
+  });
+  it('steps: en escalones (steps colores dentro del anillo y outer fuera); r1 por debajo de r0 es un borde duro', () => {
+    const row = (g: Partial<import('../src/ui/ui').RadialFill>) => { const L = frame(new Ui(), inp(), (u) => u.radial(0, 0, 40, 1, { cx: 0, cy: 0.5, r1: 30, inner, outer, ...g }), 40, 1); return Array.from({ length: 40 }, (_, x) => px(L as unknown as UiImage, x, 0).join()); };
+    const st = row({ r0: 6, steps: 4 });
+    expect(new Set(st).size).toBe(5);
+    for (let x = 0; x < 40; x++) { const d = x + 0.5, t = d <= 6 ? 0 : d >= 30 ? 1 : Math.floor(((d - 6) / 24) * 4) / 4; expect(st[x]).toBe(mix(inner, outer, t).join()); }
+    expect(new Set(row({})).size).toBeGreaterThan(20);
+    const hard = row({ r0: 10, r1: 4 });
+    for (let x = 0; x < 40; x++) expect(hard[x]).toBe((x + 0.5 <= 10 ? inner : outer).join());
+  });
+  it('una interfaz quieta con degradado no rasteriza otra vez; cambiar el centro, sí', () => {
+    const ui = new Ui(), g = { cx: 5, cy: 5, r1: 8, inner, outer };
+    frame(ui, inp(), (u) => u.radial(0, 0, 20, 10, g), 32, 16);
+    frame(ui, inp(), (u) => u.radial(0, 0, 20, 10, g), 32, 16);
+    expect(ui.rastered).toBe(0);
+    frame(ui, inp(), (u) => u.radial(0, 0, 20, 10, { ...g, cx: 5.5 }), 32, 16);
+    expect(ui.rastered).toBeGreaterThan(0);
+  });
+});

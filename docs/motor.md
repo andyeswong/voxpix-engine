@@ -2123,6 +2123,11 @@ recuadro, sus dos bordes (no el ancho), para que dos recuadros contiguos con el 
   Con `scale` (entero), el texto a esa escala además de la de la interfaz: glifos, contorno, sombra, `width` y lo que
   devuelve, todo por `scale`.
 - `clip` / `unclip`: recorta lo de en medio a un recuadro (anidados).
+- `radial(x, y, w, h, { cx, cy, r0, r1, inner, outer, steps })`: el recuadro relleno con un degradado radial alrededor de
+  (cx, cy), que puede no ser entero: `inner` hasta el radio `r0`, `outer` desde `r1` y entre los dos la mezcla, también
+  del alfa, con la cuenta entera de `put` (k / 255). Cada unidad toma el color de su centro, así que a escala 2 cada una
+  es de 2 x 2. Con `steps`, en ese número de bandas. Fuera del recuadro, nada: la niebla de una linterna es el cuadro
+  entero con `inner` transparente.
 - `paint(pintura, x, y, w, h)`: el relleno, la imagen o el 9-slice, y el borde encima.
 
 **Controles.**
