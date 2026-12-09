@@ -31,6 +31,7 @@ const T0 = -3, NT = 6;                           // el mundo fijo: los trozos -3
 import { BlockSet, type VoxsetFile } from '../src/world/blocks';
 import { FrameBudget, type ViewJob } from '../src/view/budget';
 import { LiveWindow, type Trozo } from '../src/world/live';
+import type { WorldView } from '../src/world/view';
 import { rebakeChangedJobs, pushPublished, publishedSince, PUBLISHED_KEEP, SKY_REACH, type Baked } from '../src/world/bake';
 import { sectionAround, sectionLayer, sectionRows, SectionPainter, STRIP, secIdx, type SectionLayer } from '../src/world/section';
 
@@ -673,11 +674,22 @@ describe('ventana viva', () => {
   }, 60000);
 
   it('girar con fundido: beforeTurnSwap corre por pasos tras los recuadros del núcleo, con el horneado nuevo, y el cambio lo espera', () => {
-    const calls: Baked[] = [];
-    let steps = 0, done = false, sawVisible = false;
+    const calls: Baked[] = [], views: WorldView[] = [];
+    let steps = 0, done = false, sawVisible = false, copiedOk = 0;
+    const ref = new LiveWindow({ blocks: set, spec: SPEC, nx: 5, ny: 5, chunk: TB, center: [0, 0], margin: 1, bake: OPTS, quarters: [1] });
+    const refStatic = ref.viewOf(1)!.view.static;
     const win = new LiveWindow({ blocks: set, spec: SPEC, nx: 5, ny: 5, chunk: TB, center: [0, 0], margin: 1, bake: OPTS, viewport: [64, 40],
-      beforeTurnSwap: (b) => {
-        calls.push(b);
+      beforeTurnSwap: (b, view) => {
+        calls.push(b); views.push(view);
+        // La vista nueva: su cámara y su copia (la del horneado). Lo que se ve, ya copiado: las alturas, las de un giro hecho
+        // entero (alrededor del objetivo, en la vista)
+        expect(view.camera.quarter).toBe(1);
+        expect(view.static).toBe(b.source);
+        const [lx, ly] = win.toLocal(TV / 2, TV / 2), [vx, vy] = view.camera.pointToView(lx, ly);
+        for (let y = Math.max(0, Math.floor(vy) - 12); y <= Math.min(view.static.depth - 1, Math.floor(vy) + 12); y++) for (let x = Math.max(0, Math.floor(vx) - 12); x <= Math.min(view.static.width - 1, Math.floor(vx) + 12); x++) {
+          expect([x, y, view.static.height[y * view.static.width + x]]).toEqual([x, y, refStatic.height[y * refStatic.width + x]]);
+          copiedOk++;
+        }
         // Se pide con el núcleo ya pintado: es el horneado del giro nuevo, no el que se enseña
         expect(b).not.toBe(win.baked);
         return { run: () => { if (win.quarter !== 0) throw new Error('cambió antes de acabar'); sawVisible = true; return (done = ++steps >= 5); } };
@@ -692,6 +704,8 @@ describe('ventana viva', () => {
     expect(win.quarter).toBe(1);
     expect(calls.length).toBe(1);
     expect(calls[0]).toBe(win.baked);
+    expect(views[0]).toBe(win.view);
+    expect(copiedOk).toBeGreaterThan(400);
     expect(sawVisible && done).toBe(true);
     expect(steps).toBe(5);
   });

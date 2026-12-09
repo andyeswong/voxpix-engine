@@ -47,7 +47,7 @@ import { StaticVoxels, WorldState, CHUNK, type PreparedSlab } from './state';
 import { BlockGrid, type BlockSet } from './blocks';
 import type { Yaw } from './edit';
 import { generateRegion, type RegionSpec, type GeneratedRegion } from './regiongen';
-import { bakeWorld, bakeWorldJob, paintFresh, shiftBakedJob, rebakeJobs, rebakeChangedJobs, cancelRebakes, chunksInScreen, wrapJob, nearPoint, rectPriority, type RemoteRects, SKY_RAYS, LIGHT_PRIORITY, type Baked, type ShiftJob, type ViewJob, type RebakeShape } from './bake';
+import { bakeWorld, bakeWorldJob, paintFresh, paintFreshJob, shiftBakedJob, rebakeJobs, rebakeChangedJobs, cancelRebakes, chunksInScreen, wrapJob, nearPoint, rectPriority, type RemoteRects, SKY_RAYS, LIGHT_PRIORITY, type Baked, type ShiftJob, type ViewJob, type RebakeShape } from './bake';
 import { WorldView, ViewCamera, type Quarter, type WorldViewOptions } from './view';
 import { veilState, markVeil, markVeilAll, VEIL_UNBAKED, VEIL_MISSING } from './veil';
 import type { WaterLayer } from './water';
@@ -103,8 +103,9 @@ export interface LiveWindowOptions {
   // entero con turnTo, como siempre; lo que se queda a medias es la imagen del giro 0 fuera de la pantalla
   bakeFirst?: 'view';
   // Dónde está el objetivo al construir (coordenadas del mundo; por defecto el centro del trozo `center`): el núcleo de
-  // bakeFirst y lo cercano de la carga
-  target?: readonly [number, number];
+  // bakeFirst y lo cercano de la carga. Con z, la altura que sigue la cámara (bajo tierra, los pies del personaje): el núcleo
+  // se centra ahí; sin ella, en lo más alto de su columna
+  target?: readonly [number, number] | readonly [number, number, number];
   // La carga del principio: 'block' (por defecto), todos los trozos en el constructor; 'queue', la ventana vacía y los
   // trozos por la cola del centro hacia fuera, con prioridad 0 (el presupuesto cercano) y su rehorneado detrás, también
   // cercano, hasta que estén todos (ready() dice cuándo está lo de alrededor del objetivo: para una pantalla de carga que
@@ -112,8 +113,10 @@ export interface LiveWindowOptions {
   preload?: 'block' | 'queue';
   // Lo que el juego hace con el horneado del giro nuevo antes de enseñarlo (turnTo), como trabajo por pasos que corre el
   // núcleo del giro tras sus recuadros y antes del cambio: subirlo a la GPU por partes (compositor.prepare). Así el
-  // cuadro del cambio no lo sube entero (~100 ms con 11 x 13)
-  beforeTurnSwap?(baked: Baked): { run(deadline: number): boolean } | null;
+  // cuadro del cambio no lo sube entero (~100 ms con 11 x 13). Con la vista nueva (la que será win.view tras el cambio: su
+  // cámara y su copia girada, view.static === baked.source), para preparar lo que vaya con ella (la caja de una sección).
+  // Su copia tiene ya lo que se ve y un trozo alrededor (lo del núcleo); lo demás se copia después del cambio
+  beforeTurnSwap?(baked: Baked, view: WorldView): { run(deadline: number): boolean } | null;
   // Las opciones de sus vistas (WorldView): { cut: true } para el corte de casa de muñecas (setCut / cutJob en win.view).
   // El corte se corre con la ventana (WorldView.shift, antes de onShift); un cutJob a medias sigue en la cola
   view?: WorldViewOptions;
@@ -176,6 +179,8 @@ export class LiveWindow {
   private readonly live: Set<Quarter>;
   // El objetivo del último update (mundo)
   private at: [number, number] = [0, 0];
+  // La altura que sigue la cámara (update, target): el centro del núcleo de turnTo y bakeFirst; sin ella, lo alto de la columna
+  private atZ: number | undefined;
   // El giro en marcha (turnTo): el núcleo antes del cambio (job: null hasta que se pueda empezar) y lo demás después
   private turnPrep: { q: Quarter; job: ViewJob | null } | null = null;
   // (el núcleo dejado a medias: lo que pidió fuera se cancela, para que nada lo espere ni guarde su horneado)
@@ -230,7 +235,7 @@ export class LiveWindow {
       this.startup.loadMs = Math.round(performance.now() - t0);
     }
     const t1 = performance.now();
-    if (opts.target) this.at = [opts.target[0], opts.target[1]];
+    if (opts.target) { this.at = [opts.target[0], opts.target[1]]; this.atZ = opts.target[2]; }
     else if (!this.at[0] && !this.at[1]) this.at = [(cx + 0.5) * this.T, (cy + 0.5) * this.T];
     for (const q of new Set<Quarter>([0, ...(opts.quarters ?? [])])) {
       const view = new WorldView(this.state, q, opts.view ?? {});
@@ -267,7 +272,7 @@ export class LiveWindow {
     };
     const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = cam.pointToView(lx, ly);
     const hx = Math.max(0, Math.min(vs.width - 1, Math.floor(vx))), hy = Math.max(0, Math.min(vs.depth - 1, Math.floor(vy)));
-    const [px, py] = baked.cam.project(vx, vy, vs.height[hy * vs.width + hx]!);
+    const [px, py] = baked.cam.project(vx, vy, this.atZ ?? vs.height[hy * vs.width + hx]!);
     const M = CORE_MARGIN, x0 = Math.max(0, Math.min(baked.width - vp[0], Math.round(px) - vp[0] / 2)), y0 = Math.max(0, Math.min(baked.height - vp[1], Math.round(py) - vp[1] / 2));
     const clip = { x0: x0 - M, y0: y0 - M, x1: x0 + vp[0] - 1 + M, y1: y0 + vp[1] - 1 + M };
     const near = chunksInScreen(baked, clip), nearSet = new Set(near);
@@ -425,7 +430,7 @@ export class LiveWindow {
           else {
             const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = cam.pointToView(lx, ly);
             const hx = Math.max(0, Math.min(src.width - 1, Math.floor(lx))), hy = Math.max(0, Math.min(src.depth - 1, Math.floor(ly)));
-            const [px, py] = baked.cam.project(vx, vy, src.height[hy * src.width + hx]!);
+            const [px, py] = baked.cam.project(vx, vy, this.atZ ?? src.height[hy * src.width + hx]!);
             const M = CORE_MARGIN, x0 = Math.max(0, Math.min(baked.width - vp[0], Math.round(px) - vp[0] / 2)), y0 = Math.max(0, Math.min(baked.height - vp[1], Math.round(py) - vp[1] / 2));
             clip = { x0: x0 - M, y0: y0 - M, x1: x0 + vp[0] - 1 + M, y1: y0 + vp[1] - 1 + M };
             // Primero con toda la altura (sin mirar alturas: una caja que contiene la de verdad), y las alturas solo de esos:
@@ -457,7 +462,7 @@ export class LiveWindow {
       }
       return true;
     };
-    let k = 0, jobs: ViewJob[] | null = null, j = 0, V1 = 0, spent = 0, prepDone = false;
+    let k = 0, jobs: ViewJob[] | null = null, j = 0, V1 = 0, spent = 0, prepDone = false, fresh: { run(deadline: number): boolean } | null = null, freshDone = false;
     let prep: { run(deadline: number): boolean } | null | undefined;
     const job: ViewJob = { key: `turn:g${q}`, priority: 0, run: (deadline: number) => {
       // (se cambió de destino: este se deja)
@@ -471,6 +476,14 @@ export class LiveWindow {
           rotated!.copyRotatedChunk(src, q, toWorld(copyFirst[k]!));
         }
         if (!jobs) this.lastTurn.copyMs += performance.now() - a;
+        // Lo que tapan los trozos, con lo que hay en el mundo (la copia aún no tiene lo de fuera del núcleo), sin pintar hasta
+        // que se publique (el núcleo ahora, lo demás en la cola). Por pasos, antes de que el núcleo publique nada
+        if (!jobs && !freshDone) {
+          fresh ??= paintFreshJob(baked, n, (c) => boxesOf(src, true, [c]).get(c)!);
+          if (!fresh.run(deadline)) return false;
+          freshDone = true;
+          if (performance.now() >= deadline) return false;
+        }
         if (!jobs) {
           // (lo que cambió el mundo mientras, copiado; y desde aquí, lo que cambie lo rehornea la cola de siempre)
           view.bakeable();
@@ -481,9 +494,6 @@ export class LiveWindow {
           const R = 64, lights = view.lights.filter((l) => l.x > X0 - R && l.x < X1 + R && l.y > Y0 - R && l.y < Y1 + R);
           // (las cajas, de lo copiado: lo que haya cambiado desde que se eligió el núcleo, también)
           const boxes = boxesOf(vs, false, core);
-          // (lo que tapan los trozos, con lo que hay en el mundo (la copia aún no tiene lo de fuera del núcleo), sin pintar hasta
-          // que se publique: el núcleo ahora, lo demás en la cola)
-          paintFresh(baked, boxesOf(src, true, Array.from({ length: n }, (_, c) => c)));
           // (con quien pinta fuera: el núcleo también, aunque aún no se vea; si el giro se deja, lo pedido se cancela)
           const r = this.remoteFor?.(baked, { urgent: true });
           if (r) baked.remote = r;
@@ -511,7 +521,7 @@ export class LiveWindow {
         this.turnAbort = null;
         // Lo del juego antes del cambio (subirlo a la GPU por partes)
         if (!prepDone) {
-          if (prep === undefined) prep = this.o.beforeTurnSwap?.(baked) ?? null;
+          if (prep === undefined) prep = this.o.beforeTurnSwap?.(baked, view) ?? null;
           if (prep && !prep.run(deadline)) return false;
           prepDone = true;
         }
@@ -635,11 +645,13 @@ export class LiveWindow {
 
   // Cada cuadro: con el objetivo en (x, y) del MUNDO, decide si correr la ventana y mete su trabajo en la cola. Se corre un
   // trozo cada vez, hacia donde haga falta para que el del objetivo quede a margin trozos o más del borde
-  update(x: number, y: number, budget: { push(job: ViewJob): void }): void {
+  // z (opcional): la altura que sigue la cámara (bajo tierra, los pies del personaje). El núcleo de turnTo se centra ahí; sin
+  // ella, en lo más alto de la columna del objetivo, y bajo tierra lo de abajo de la pantalla quedaba fuera del núcleo
+  update(x: number, y: number, budget: { push(job: ViewJob): void }, z?: number): void {
     const [tx, ty] = this.trozoOf(x, y), m = this.m, { nx, ny } = this.o;
     this.stillFor = this.at[0] === x && this.at[1] === y ? this.stillFor + 1 : 0;
     this.stillNow = this.stillFor >= STILL_UPDATES;
-    this.at = [x, y];
+    this.at = [x, y]; this.atZ = z;
     let dx = 0, dy = 0;
     if (tx - this.tx0 < m.x) dx = -1; else if (this.tx0 + nx - 1 - tx < m.x) dx = 1;
     if (ty - this.ty0 < m.s) dy = -1; else if (this.ty0 + ny - 1 - ty < m.n) dy = 1;

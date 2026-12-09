@@ -136,31 +136,72 @@ export function paintOf(b: Baked): Painted {
   if (p && p.px.length === b.width * b.height) return p;
   return (b.painted = newPainted(b.width, b.height, true));
 }
-// Una imagen nueva que se pinta por partes (un giro, bakeFirst): sin pintar lo que tapan los trozos de boxes (por trozo, su
-// caja con lo que hay: la huella de chunkRect, la misma que repinta su recuadro), y pintado lo demás (el fondo, que ningún
-// trozo tapa: ningún recuadro lo publicará). Lo hace por columnas de trozos, uniendo los tramos de filas
+// Una imagen nueva que se pinta por partes (un giro, bakeFirst): sin pintar lo que tapan los trozos (por trozo, boxOf(c):
+// su caja con lo que hay; la huella de chunkRect, la misma que repinta su recuadro), y pintado lo demás (el fondo, que ningún
+// trozo tapa: ningún recuadro lo publicará). Por pasos (run(plazo), true al acabar): las huellas, unidas por columnas de
+// trozos en tramos de filas, y los tramos fila a fila, contando lo que deja sin pintar en cada baldosa. (De una vez, en un
+// juego con la imagen de 1410 x 948 y 9152 trozos, eran 12-15 ms en un cuadro del giro.) Mientras no acaba, lo pintado
+// de b está a medias: nada debe publicar en b hasta entonces
+export function paintFreshJob(b: Baked, count: number, boxOf: (c: number) => Box3 | null): { run(deadline: number): boolean } {
+  const W = b.width, H = b.height;
+  let p: Painted | null = null, c = 0, stage = 0, ri = 0, y = -1;
+  const byX = new Map<number, Array<[number, number]>>();
+  const fills: Array<[number, number, number, number]> = [];          // x0, x1, y0, y1
+  return {
+    run(deadline: number): boolean {
+      for (let did = false; ; did = true) {
+        if (did && performance.now() >= deadline) return false;
+        if (stage === 0) { p = b.painted = newPainted(W, H, true); stage = 1; continue; }
+        if (stage === 1) {
+          // Las huellas (por tandas: medir la caja de un trozo recorre sus columnas)
+          for (const e = Math.min(count, c + 256); c < e; c++) {
+            const k = boxOf(c);
+            if (!k) continue;
+            const { rect } = chunkRect(b, [c], new Map([[c, k]]));
+            if (rect.x0 > rect.x1 || rect.y0 > rect.y1) continue;
+            const kx = rect.x0 * 65536 + rect.x1, l = byX.get(kx);
+            if (l) l.push([rect.y0, rect.y1]); else byX.set(kx, [[rect.y0, rect.y1]]);
+          }
+          if (c < count) continue;
+          for (const [kx, l] of byX) {
+            const x0 = Math.floor(kx / 65536), x1 = kx % 65536;
+            l.sort((u, v) => u[0] - v[0]);
+            let a = -1, z = -2;
+            for (const [y0, y1] of l) { if (y0 > z + 1) { if (z >= a) fills.push([x0, x1, a, z]); a = y0; z = y1; } else z = Math.max(z, y1); }
+            if (z >= a) fills.push([x0, x1, a, z]);
+          }
+          byX.clear();
+          stage = 2;
+          continue;
+        }
+        // Los tramos, unas filas cada vez
+        const px = p!.px, n = p!.n, cols = p!.cols;
+        for (let rows = 0; ri < fills.length && rows < 16; rows++) {
+          const f = fills[ri]!;
+          if (y < 0) y = Math.max(0, f[2]);
+          if (y <= Math.min(H - 1, f[3])) {
+            const o = y * W, tr = Math.floor(y / PAINT_TILE) * cols;
+            for (let x = Math.max(0, f[0]), e = Math.min(W - 1, f[1]); x <= e; x++) {
+              if (!px[o + x]) continue;
+              px[o + x] = 0;
+              const t = tr + Math.floor(x / PAINT_TILE);
+              n[t] = n[t]! - 1;
+            }
+            y++;
+          }
+          if (y > Math.min(H - 1, f[3])) { ri++; y = -1; }
+        }
+        if (ri < fills.length) continue;
+        p!.serial++;
+        return true;
+      }
+    },
+  };
+}
+// De una vez
 export function paintFresh(b: Baked, boxes: ReadonlyMap<number, Box3>): void {
-  const W = b.width, H = b.height, p = (b.painted = newPainted(W, H, true)), px = p.px, n = p.n, cols = p.cols;
-  const byX = new Map<string, Array<[number, number]>>();
-  for (const [c, k] of boxes) {
-    const { rect } = chunkRect(b, [c], new Map([[c, k]]));
-    if (rect.x0 > rect.x1 || rect.y0 > rect.y1) continue;
-    const kx = `${rect.x0},${rect.x1}`, l = byX.get(kx);
-    if (l) l.push([rect.y0, rect.y1]); else byX.set(kx, [[rect.y0, rect.y1]]);
-  }
-  for (const [kx, l] of byX) {
-    const [x0, x1] = kx.split(',').map(Number) as [number, number];
-    l.sort((u, v) => u[0] - v[0]);
-    let a = -1, z = -2;
-    const fill = () => { for (let y = Math.max(0, a); y <= Math.min(H - 1, z); y++) px.fill(0, y * W + x0, y * W + x1 + 1); };
-    for (const [y0, y1] of l) { if (y0 > z + 1) { if (z >= a) fill(); a = y0; z = y1; } else z = Math.max(z, y1); }
-    if (z >= a) fill();
-  }
-  n.fill(0);
-  for (let y = 0; y < H; y++) {
-    const o = y * W, tr = Math.floor(y / PAINT_TILE) * cols;
-    for (let x = 0; x < W; x++) if (px[o + x]) { const t = tr + Math.floor(x / PAINT_TILE); n[t] = n[t]! + 1; }
-  }
+  const j = paintFreshJob(b, b.source.cols * b.source.rows, (c) => boxes.get(c) ?? null);
+  while (!j.run(Infinity));
 }
 // Marca el recuadro de la imagen como pintado (v = 1) o sin pintar (v = 0)
 export function markPainted(b: Baked, r: ScreenRect, v: 0 | 1): void {
@@ -779,7 +820,7 @@ function rectBuffers(r: ScreenRect): RectBuffers {
 }
 
 export interface Plan { X0: number; Y0: number; X1: number; Y1: number; Z0: number; Z1: number }
-function chunkRect(b: Baked, chunks: readonly number[], boxes?: ReadonlyMap<number, Box3>): { rect: ScreenRect; plan: Plan } {
+export function chunkRect(b: Baked, chunks: readonly number[], boxes?: ReadonlyMap<number, Box3>): { rect: ScreenRect; plan: Plan } {
   const s = b.source;
   // La caja de lo cambiado: la de cada trozo si se sabe (changedBox), si no el trozo entero con toda su altura
   let X0 = Infinity, Y0 = Infinity, Z0b = Infinity, X1 = -Infinity, Y1 = -Infinity, Z1b = -Infinity;

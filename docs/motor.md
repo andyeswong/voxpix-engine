@@ -740,7 +740,9 @@ const win = new LiveWindow({
   onShift({ cells, voxels }) { /* lo que estaba en la x local pasa a x - voxels[0] (en celdas, - cells[0]) */ },
 });
 // cada cuadro
-win.update(objetivoX, objetivoY, budget);       // coordenadas del mundo; mete el trabajo en la FrameBudget
+win.update(objetivoX, objetivoY, budget, z);    // coordenadas del mundo; mete el trabajo en la FrameBudget. z (opcional):
+                                                // la altura que sigue la cámara (bajo tierra, los pies): ahí se centra el
+                                                // núcleo de turnTo; sin ella, en lo alto de la columna
 compositor.frame(win.state, win.baked, opts);
 ```
 
@@ -770,10 +772,14 @@ compositor.frame(win.state, win.baked, opts);
 - Girar con fundido (`turnTo(q)`, sin `quarters`): solo vive el giro de ahora. Los cuatro al día cuestan ~5 s de CPU
   por trozo cruzado; uno, ~0,7 s. Al pedir otro giro, su vista se hace por pasos y el juego tapa la espera con un fundido
   mientras `win.turning.phase === 'core'`:
-  1. Lo visible primero, con `viewport: [ancho, alto]` (los píxeles que enseña la cámara, centrada en el objetivo).
-     Se copian girados los trozos de vóxeles que caen en ese recuadro, más uno alrededor (lo que miran la oclusión y el
-     cielo). Su horneado se hace con `rebakeJobs(..., clip)` sobre una imagen vacía: solo los píxeles del recuadro, con
-     16 de margen. Va con prioridad 0 (el presupuesto cercano).
+  1. Lo visible primero, con `viewport: [ancho, alto]` (los píxeles que enseña la cámara, centrada en el objetivo: a
+     la altura `z` del último `update` si la hay, si no en lo alto de su columna; bajo tierra, sin ella, lo de abajo de
+     la pantalla quedaba fuera). Se copian girados los trozos de vóxeles que caen en ese recuadro, más uno alrededor (lo
+     que miran la oclusión y el cielo). Lo pintado de la imagen nueva (`paintFreshJob`, por pasos) y su horneado, con
+     `rebakeJobs(..., clip)` sobre una imagen vacía: solo los píxeles del recuadro, con `CORE_MARGIN` (32) de margen. Va
+     con prioridad 0 (el presupuesto cercano). Después, `beforeTurnSwap(baked, view)` del juego, por pasos, con el
+     horneado y la vista nuevos (su cámara y su copia, `view.static === baked.source`, con lo de este paso copiado): para
+     subirlo a la GPU (`compositor.prepare`) o pintar la caja de una sección de la vista nueva antes de enseñarla.
   2. El cambio: `win.view` y `win.baked` pasan a ser los del giro nuevo (hay que subirlo entero a la GPU) y el de antes
      se suelta.
   3. `phase === 'rest'`: se copia lo demás y se marca como cambiado (`StaticVoxels.touch`). Lo rehace la cola de
@@ -2008,7 +2014,8 @@ que nunca se publicó en una imagen que se hace por partes:
 - `bakeWorldJob` empieza sin nada pintado y se pinta por bandas; `bakeWorld`, todo pintado (sin el campo).
 - `LiveWindow`, en el giro nuevo de `turnTo` y en `bakeFirst: 'view'`, deja sin pintar con `paintFresh(baked, cajas)` la
   huella de cada trozo con su altura (la de `chunkRect`, la misma que repinta su recuadro) y pintado lo demás (el fondo,
-  que ningún recuadro publicaría). El núcleo publica lo que se ve antes del cambio, con `CORE_MARGIN` (32) píxeles de
+  que ningún recuadro publicaría). En el giro va por pasos (`paintFreshJob`, antes de que el núcleo publique: de una vez
+  eran 12-15 ms en un cuadro con 1410 x 948 y 9152 trozos). El núcleo publica lo que se ve antes del cambio, con `CORE_MARGIN` (32) píxeles de
   margen: en el cuadro del cambio no se tapa nada de lo que se ve, tampoco con el borde blando del velo (que se difumina
   media baldosa; con 16 asomaba cuando el borde de la pantalla pasaba de la mitad de su baldosa). Lo de fuera queda sin pintar hasta que la cola lo publica. (Antes el giro marcaba todo sin generar
   salvo el núcleo, y un trozo sin generar tapa hasta `topZ`: el velo tapaba ~86 % de la pantalla ya pintada, ~6 s.)

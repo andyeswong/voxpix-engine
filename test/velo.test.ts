@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { material, Model, type Palette } from '../src/core';
 import type { RegionSpec } from '../src/world/regiongen';
 import { FrameBudget } from '../src/view/budget';
-import { LiveWindow, type Trozo } from '../src/world/live';
+import { LiveWindow, CORE_MARGIN, type Trozo } from '../src/world/live';
 
 const B = 8, ids = ['piedra', 'tierra', 'hierba', 'agua', 'arena', 'carbon', 'tronco', 'hojas', 'flor'];
 const pal: Palette = { ramps: ids.map((name, i) => ({ name, colors: [`#${(30 + i * 20).toString(16)}2020`, `#${(40 + i * 20).toString(16)}3030`] })) };
@@ -30,7 +30,7 @@ const SPEC: RegionSpec = {
 };
 const TB = 4, TV = TB * B;                       // un trozo: 4 x 4 bloques = 32 x 32 vóxeles (2 x 2 trozos de vóxeles)
 import { BlockSet, type VoxsetFile } from '../src/world/blocks';
-import { PAINT_TILE, rebakeChangedJobs, bakeWorld, bakeWorldJob, shiftBaked, markPainted, paintOf, renderRect, type Baked } from '../src/world/bake';
+import { PAINT_TILE, paintFresh, paintFreshJob, chunkRect, rebakeChangedJobs, bakeWorld, bakeWorldJob, shiftBaked, markPainted, paintOf, renderRect, type Baked } from '../src/world/bake';
 import { veilMask, veilState, markVeil, markVeilAll, applyVeil, veilCoverAt, Veil, VEIL_TILE, VEIL_READY, VEIL_MISSING, VEIL_UNBAKED, VEIL_UNPAINTED, VEIL_BAYER, type VeilFrame } from '../src/world/veil';
 import { frame2D, type Frame2DOptions } from '../src/world/frame2d';
 import { CHUNK } from '../src/world/state';
@@ -248,6 +248,100 @@ describe('velo de carga', () => {
     expect(states(win.baked)).toEqual([n, 0, 0]);
     expect(veilMask(win.baked).any).toBe(false);
   }, 60_000);
+
+  it('girar con fundido con el objetivo bajo tierra (update con z): el núcleo se centra en esa altura y en el cambio no se tapa nada de lo que se ve', () => {
+    const vp = [64, 40] as const;
+    // (un mundo más alto: la superficie a ~9 bloques)
+    const deep = { ...base([0, 0]), spec: { ...SPEC, height: 12, surface: { base: 9, amplitude: 1, scale: 6 } } };
+    const win = new LiveWindow({ ...deep, viewport: [vp[0], vp[1]] });
+    const budget = stepBudget();
+    // (el objetivo en la columna más alta cerca del centro, y hondo: centrado en la superficie, lo de abajo de la pantalla
+    // caería fuera del núcleo y su margen)
+    const st0 = win.view.static;
+    let TX = TV / 2, TY = TV / 2, surface = -Infinity;
+    for (let y = TV / 2 - 12; y <= TV / 2 + 12; y++) for (let x = TV / 2 - 12; x <= TV / 2 + 12; x++) {
+      const [lx, ly] = win.toLocal(x, y), h = st0.height[Math.floor(ly) * st0.width + Math.floor(lx)]!;
+      if (h > surface) { surface = h; TX = x; TY = y; }
+    }
+    const z = st0.zMin + 1;
+    expect(surface - z).toBeGreaterThan(CORE_MARGIN + VEIL_TILE);
+    const frame = () => { win.update(TX, TY, budget, z); for (const j of rebakeChangedJobs(win.baked, win.view.bakeable().lights)) budget.push(j); budget.run(); };
+    frame();
+    win.turnTo(1);
+    for (let k = 0; k < 200000 && win.turning?.phase === 'core'; k++) frame();
+    expect(win.quarter).toBe(1);
+    const b = win.baked, cam = win.view.camera;
+    const [lx, ly] = win.toLocal(TX, TY), [vx, vy] = cam.pointToView(lx, ly);
+    const [px, py] = b.cam.project(vx, vy, z);
+    const x0 = Math.max(0, Math.min(b.width - vp[0], Math.round(px) - vp[0] / 2)), y0 = Math.max(0, Math.min(b.height - vp[1], Math.round(py) - vp[1] / 2));
+    const veil = new Veil(24);
+    veil.step(b);
+    expect(veil.any).toBe(true);
+    for (let yy = y0; yy < y0 + vp[1]; yy++) for (let xx = x0; xx < x0 + vp[0]; xx++) if (veilCoverAt(veil, xx, yy)) expect([xx, yy, veilCoverAt(veil, xx, yy)]).toEqual([xx, yy, 0]);
+    // (y lo que se ve está pintado de verdad: igual que el giro hecho entero)
+    const ref = new LiveWindow({ ...deep, quarters: [1] });
+    ref.turn(1);
+    for (const j of rebakeChangedJobs(ref.baked, ref.view.bakeable().lights)) while (!j.run(Infinity));
+    expect(uncovered(b, ref.baked).bare).toBe(0);
+    for (let k = 0; k < 50000 && (win.busy || budget.pending); k++) frame();
+    expect(veilMask(win.baked).any).toBe(false);
+  }, 60_000);
+
+  it('bakeFirst con el objetivo bajo tierra (target con z): lo que se ve, pintado y sin velo desde el principio', () => {
+    const vp = [64, 40] as const;
+    const deep = { ...base([0, 0]), spec: { ...SPEC, height: 12, surface: { base: 9, amplitude: 1, scale: 6 } } };
+    const probe = new LiveWindow(deep), st0 = probe.view.static;
+    let TX = TV / 2, TY = TV / 2, surface = -Infinity;
+    for (let y = TV / 2 - 12; y <= TV / 2 + 12; y++) for (let x = TV / 2 - 12; x <= TV / 2 + 12; x++) {
+      const [lx, ly] = probe.toLocal(x, y), h = st0.height[Math.floor(ly) * st0.width + Math.floor(lx)]!;
+      if (h > surface) { surface = h; TX = x; TY = y; }
+    }
+    const z = st0.zMin + 1;
+    expect(surface - z).toBeGreaterThan(CORE_MARGIN + VEIL_TILE);
+    const win = new LiveWindow({ ...deep, viewport: [vp[0], vp[1]], bakeFirst: 'view', target: [TX, TY, z] });
+    const b = win.baked, cam = win.view.camera;
+    const [lx, ly] = win.toLocal(TX, TY), [vx, vy] = cam.pointToView(lx, ly);
+    const [px, py] = b.cam.project(vx, vy, z);
+    const x0 = Math.max(0, Math.min(b.width - vp[0], Math.round(px) - vp[0] / 2)), y0 = Math.max(0, Math.min(b.height - vp[1], Math.round(py) - vp[1] / 2));
+    const veil = new Veil(24);
+    veil.step(b);
+    expect(veil.any).toBe(true);
+    for (let yy = y0; yy < y0 + vp[1]; yy++) for (let xx = x0; xx < x0 + vp[0]; xx++) if (veilCoverAt(veil, xx, yy)) expect([xx, yy, veilCoverAt(veil, xx, yy)]).toEqual([xx, yy, 0]);
+    expect(uncovered(b, probe.baked).bare).toBe(0);
+  }, 60_000);
+
+  it('paintFreshJob por pasos deja lo mismo que paintFresh de una vez (píxeles y cuentas)', () => {
+    const win = new LiveWindow(base([0, 0]));
+    const b = win.baked, s = b.source, N = s.cols * s.rows;
+    const boxes = new Map<number, { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }>();
+    for (let c = 0; c < N; c++) {
+      if (c % 7 === 3) continue;
+      const X = (c % s.cols) * CHUNK, Y = Math.floor(c / s.cols) * CHUNK;
+      let top = s.zMin;
+      for (let y = Y; y < Y + CHUNK; y++) for (let x = X; x < X + CHUNK; x++) top = Math.max(top, s.height[y * s.width + x]!);
+      // (una fila de trozos de cada tres, hasta arriba: su huella empieza más arriba que la del de al sur y acaba más abajo
+      // que la del de al sur, y las dos se unen una dentro de otra)
+      const tall = Math.floor(c / s.cols) % 3 === 1;
+      boxes.set(c, { x0: X, y0: Y, z0: s.zMin, x1: X + CHUNK - 1, y1: Y + CHUNK - 1, z1: tall ? s.zMax : Math.max(s.zMin, top - 1) });
+    }
+    paintFresh(b, boxes);
+    const px1 = b.painted!.px.slice(), n1 = b.painted!.n.slice();
+    expect(px1.some((v) => !v) && px1.some((v) => v)).toBe(true);
+    // Contra lo hecho a mano: cada huella por separado
+    const want = new Uint8Array(b.width * b.height).fill(1);
+    for (const [c, k] of boxes) {
+      const { rect } = chunkRect(b, [c], new Map([[c, k]]));
+      for (let y = Math.max(0, rect.y0); y <= Math.min(b.height - 1, rect.y1); y++) for (let x = Math.max(0, rect.x0); x <= Math.min(b.width - 1, rect.x1); x++) want[y * b.width + x] = 0;
+    }
+    expect(Array.from(px1)).toEqual(Array.from(want));
+    const j = paintFreshJob(b, N, (c) => boxes.get(c) ?? null);
+    let calls = 0;
+    while (!j.run(-1e12)) calls++;
+    expect(calls).toBeGreaterThan(20);
+    expect(Array.from(b.painted!.px)).toEqual(Array.from(px1));
+    expect(Array.from(b.painted!.n)).toEqual(Array.from(n1));
+    expect(Array.from(veilMask(b).cover)).toEqual(Array.from(coverFromScratch(b)));
+  });
 
   it('bakeFirst view: lo de fuera del núcleo, sin pintar y tapado hasta que la cola lo hornea', () => {
     const win = new LiveWindow({ ...base([0, 0]), viewport: [64, 40], bakeFirst: 'view' });
