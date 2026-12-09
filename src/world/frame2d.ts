@@ -15,7 +15,7 @@ import { sunLook, sunAmount, sunQ, type SunLook, type SunField } from './sunligh
 import { swaySources, swayTable, aquaticMask, bareOf, SWAY_FILL } from './sway';
 import { tintTable, shownCode, voxelAtKey, tintPixel, type PaletteTint } from './tint';
 import { iceLook, type IceOptions } from './waterlook';
-import { applyVeil, MAX_VEIL_HOLES, type VeilFrame, type VeilHole } from './veil';
+import { applyVeil, veilCoverAt, MAX_VEIL_HOLES, type VeilFrame, type VeilHole } from './veil';
 import { applyUi, type UiLayer } from '../ui/ui';
 import { sectionLayer, secIdx, sectionAt, windowBorderSpans, type SectionCut, type SectionLayer } from './section';
 
@@ -237,6 +237,13 @@ export function veilHoles(state: RenderState, b: Baked, o: Frame2DOptions): Veil
     if (holeList.length >= MAX_VEIL_HOLES) break;
   }
   return holeList;
+}
+
+// Las entidades que el velo deja ver por su hueco (las de veilHoles), si hay velo; null, ninguna. Las mismas en la GPU
+export function veilLifted(state: RenderState, b: Baked, o: Frame2DOptions): Set<Entity> | null {
+  if (!o.veil?.veil.any || !o.veil.veil.cols) return null;
+  const hs = veilHoles(state, b, o);
+  return hs.length ? new Set(hs.map((h) => h.e)) : null;
 }
 
 // La mezcla del velo (SectionGhost.alpha) en pasos de 1/256, como la niebla: la misma cuenta, exacta, en la CPU y la GPU
@@ -563,13 +570,17 @@ export function frame2DParts(state: RenderState, b: Baked, o: Frame2DOptions): {
       if (key < entKey[t]!) { entKey[t] = key; entDepth[t] = dd; entOf[t] = k; entPx[t] = s; }
     }
   });
+  // Las entidades con hueco en el velo (veilHoles) ganan donde el velo tapa, aunque algo del escenario quede delante: el hueco
+  // enseña la entidad, no lo que la tapa (bajo tierra, con la caja de la sección aún sin pintar, el hueco enseñaba la
+  // hierba de encima con la silueta del personaje). Donde el velo no tapa, como siempre
+  const lifted = veilLifted(state, b, o);
   const esun = sunS ? sprites.map((d) => sun!.entity * entitySun(b, d, clim!)) : null;
   const etotals = total && !low ? sprites.map((d) => entityLight(state, d, o, b)) : [];
   const xr = o.xray?.color;
   for (let t = 0; t < vw * vh; t++) {
     const k = entOf[t]!;
     if (k < 0) continue;
-    if (entDepth[t]! >= depthBuf[t]! - 0.5) {                         // lo que hay delante la tapa
+    if (entDepth[t]! >= depthBuf[t]! - 0.5 && !(lifted && lifted.has(sprites[k]!.e) && veilCoverAt(o.veil!.veil, (t % vw) + vx, Math.floor(t / vw) + vy) > 0)) {   // lo que hay delante la tapa
       // Silueta solo si lo de delante está claramente delante (XRAY_MARGIN): el suelo en el que se hunde un pie no cuenta
       if (xr && entDepth[t]! > depthBuf[t]! + XRAY_MARGIN && (((t % vw) + vx + Math.floor(t / vw) + vy) & 1) === 0) {
         if (clear) clear[t] = 0;

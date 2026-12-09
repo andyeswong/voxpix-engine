@@ -200,7 +200,10 @@ export class Veil {
   private of: Baked | null = null;
   private shifts = 0;
   constructor(public openFrames: number) {}
-  step(b: Baked): void {
+  // hold: un recuadro de la imagen (píxeles) que no se abre mientras se pase: lo tapado en él se queda tapado (lo ya abierto,
+  // abierto). Para la caja de la sección con franjas sin pintar (SectionPainter.missingBox): abierta antes de tiempo se veía
+  // a medias, con el fondo de la cueva en lo pintado y nada en lo demás
+  step(b: Baked, hold?: { x0: number; y0: number; x1: number; y1: number } | null): void {
     const m = veilMask(b), n = m.cols * m.rows;
     let fresh = false;
     if (b !== this.of || m.cols !== this.cols || m.rows !== this.rows) {
@@ -229,9 +232,12 @@ export class Veil {
     }
     const d = Math.max(1, Math.ceil(255 / Math.max(1, this.openFrames)));
     let any = false;
+    const hi0 = hold ? Math.max(0, Math.floor(hold.x0 / VEIL_TILE)) : 1, hi1 = hold ? Math.min(cols - 1, Math.floor(hold.x1 / VEIL_TILE)) : 0;
+    const hj0 = hold ? Math.max(0, Math.floor(hold.y0 / VEIL_TILE)) : 1, hj1 = hold ? Math.min(rows - 1, Math.floor(hold.y1 / VEIL_TILE)) : 0;
     for (let i = 0; i < n; i++) {
-      const a = A[i]!;
-      const t = cover[i] ? 255 : fresh ? 0 : a > d ? a - d : 0;
+      const a = A[i]!, ti = i % cols, tj = (i - ti) / cols;
+      const held = !fresh && a > 0 && ti >= hi0 && ti <= hi1 && tj >= hj0 && tj <= hj1;
+      const t = cover[i] ? 255 : held ? a : fresh ? 0 : a > d ? a - d : 0;
       if (t !== a) { A[i] = t; changed = true; }
       if (t) any = true;
     }

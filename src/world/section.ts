@@ -1070,6 +1070,19 @@ export class SectionPainter {
   }
 
   // ¿Están pintadas (y al día) todas las franjas de la caja de ahora? Si no, en esas columnas aún no se ve la sección
+  // Donde cae la caja en la imagen (píxeles: el recuadro de sectionLayer) si le falta alguna franja por pintar; null si no
+  // hay caja o están todas (aunque alguna esté vieja: lo viejo se ve entero). Para que el velo de carga no la abra a medias
+  // (Veil.step, hold)
+  missingBox(): { x0: number; y0: number; x1: number; y1: number } | null {
+    const c = this.cut, b = this.b;
+    if (!c) return null;
+    let miss = false;
+    for (let i = c.x0 / UNIT; i <= (c.x1 + 1) / UNIT - 1; i++) if (i >= 0 && i * UNIT < b.source.width && !this.strips.has(i)) { miss = true; break; }
+    if (!miss) return null;
+    const ox = b.options.originX ?? 0, [y0, y1] = sectionRows(b, c);
+    return { x0: Math.max(0, Math.floor(ox + c.x0) - 1), y0, x1: Math.min(b.width - 1, Math.ceil(ox + c.x1 + 1) + 1), y1 };
+  }
+
   ready(): boolean {
     const c = this.cut;
     if (!c) return true;

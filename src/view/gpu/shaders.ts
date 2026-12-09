@@ -154,6 +154,29 @@ bool blockedByBody(int e, vec3 P, vec3 L) {
   return false;
 }`;
 
+// Cuánto tapa el velo de carga en el píxel s de la imagen (veil.ts: veilCoverAt), con su textura de baldosas uVeilAmt:
+// en el paso que compone (el velo) y en el de las entidades (lo que el velo deja ver por su hueco)
+const VEIL_COVER = `uniform highp usampler2D uVeilAmt;
+uniform ivec2 uVeilTiles;
+// floor(a / b) para b > 0, exacto: la división en float32 puede quedarse una por debajo en un múltiplo exacto (con una textura
+// de 264, 1848 / 264 daba 6,999...: el texel 264, fuera de la textura, con alfa 0), y se corrige con enteros
+int floorDiv(int a, int b) {
+  int q = int(floor(float(a) / float(b)));
+  int r = a - q * b;
+  if (r >= b) q++; else if (r < 0) q--;
+  return q;
+}
+int veilAmt(int i, int j) { return int(texelFetch(uVeilAmt, ivec2(clamp(i, 0, uVeilTiles.x - 1), clamp(j, 0, uVeilTiles.y - 1)), 0).r); }
+int veilCover(ivec2 s) {
+  const int S = ${2 * VEIL_TILE};
+  int px = 2 * s.x + 1 - ${VEIL_TILE}, py = 2 * s.y + 1 - ${VEIL_TILE};
+  int i0 = floorDiv(px, S), j0 = floorDiv(py, S);
+  int fx = px - S * i0, fy = py - S * j0;
+  int sum = veilAmt(i0, j0) * (S - fx) * (S - fy) + veilAmt(i0 + 1, j0) * fx * (S - fy) + veilAmt(i0, j0 + 1) * (S - fx) * fy + veilAmt(i0 + 1, j0 + 1) * fx * fy;
+  // (lo de su baldosa, si es más: una tapada es velo hasta su borde; el borde blando, solo hacia fuera)
+  return max(sum / (S * S), veilAmt(floorDiv(s.x, ${VEIL_TILE}), floorDiv(s.y, ${VEIL_TILE})));
+}`;
+
 const HEADER = `#version 300 es
 precision highp float;
 precision highp int;
@@ -411,8 +434,9 @@ void main() {
     ivec2 h = home - uHlRect.xy;
     if (h.x >= 0 && h.y >= 0 && h.x < uHlRect.z && h.y < uHlRect.w && texelFetch(uHlMask, h, 0).r > 0.5) { col = uHlColor; total = vec3(${EMISSIVE}); cov = 1.0; aqua = 0.0; sunC = 0.0; }
   }
-  float ed = texelFetch(uEntDepth, t, 0).r;
-  if (ed < depth - 0.5) {
+  vec2 ed2 = texelFetch(uEntDepth, t, 0).rg;
+  float ed = ed2.r;
+  if (ed < depth - 0.5 || ed2.g > 0.5) {
     depth = ed;
     aqua = 0.0;
     sunC = texelFetch(uEntLight, t, 0).a;
@@ -759,8 +783,7 @@ uniform vec3 uSunCol;
 // El velo de carga (veil.ts: applyVeil), solo en el cuadro: cuánto tapa cada baldosa (bilineal entera), la textura de la
 // nube (o trama de Bayer), su color y los huecos de las entidades con overVeil (su sprite del atlas)
 uniform bool uLoadVeil;
-uniform highp usampler2D uVeilAmt;
-uniform ivec2 uVeilTiles;
+${VEIL_COVER}
 uniform bool uVeilHasTex;
 uniform highp usampler2D uVeilTex;
 uniform ivec2 uVeilTexSize;
@@ -854,24 +877,9 @@ vec3 veilLight(ivec2 t, ivec2 s, vec4 gg, out float sunS) {
   return total * ct;
 }
 
-// floor(a / b) para b > 0, exacto: la división en float32 puede quedarse una por debajo en un múltiplo exacto (con una textura
-// de 264, 1848 / 264 daba 6,999...: el texel 264, fuera de la textura, con alfa 0), y se corrige con enteros
-int floorDiv(int a, int b) {
-  int q = int(floor(float(a) / float(b)));
-  int r = a - q * b;
-  if (r >= b) q++; else if (r < 0) q--;
-  return q;
-}
-int veilAmt(int i, int j) { return int(texelFetch(uVeilAmt, ivec2(clamp(i, 0, uVeilTiles.x - 1), clamp(j, 0, uVeilTiles.y - 1)), 0).r); }
 bool loadVeilAt(ivec2 t, out vec3 col) {
   ivec2 s = t + uView;
-  const int S = ${2 * VEIL_TILE};
-  int px = 2 * s.x + 1 - ${VEIL_TILE}, py = 2 * s.y + 1 - ${VEIL_TILE};
-  int i0 = floorDiv(px, S), j0 = floorDiv(py, S);
-  int fx = px - S * i0, fy = py - S * j0;
-  int sum = veilAmt(i0, j0) * (S - fx) * (S - fy) + veilAmt(i0 + 1, j0) * fx * (S - fy) + veilAmt(i0, j0 + 1) * (S - fx) * fy + veilAmt(i0 + 1, j0 + 1) * fx * fy;
-  // (lo de su baldosa, si es más: una tapada es velo hasta su borde; el borde blando, solo hacia fuera)
-  int c = max(sum / (S * S), veilAmt(floorDiv(s.x, ${VEIL_TILE}), floorDiv(s.y, ${VEIL_TILE})));
+  int c = veilCover(s);
   if (c == 0) return false;
   ivec2 ts = uVeilHasTex ? uVeilTexSize : ivec2(4);
   int u = s.x + uVeilOff.x, v = s.y + uVeilOff.y;
@@ -1012,6 +1020,10 @@ flat in vec4 vTint;
 flat in float vSky;
 flat in float vSun;
 uniform float uSunEnt;
+// El velo de carga: con él, las entidades con hueco (aTint.w >= 2) ganan al escenario donde tapa (frame2d.ts: veilLifted)
+uniform bool uLiftVeil;
+uniform ivec2 uView;
+${VEIL_COVER}
 layout(location = 0) out vec4 oColor;
 layout(location = 1) out vec4 oLight;
 layout(location = 2) out vec4 oDepth;
@@ -1066,7 +1078,8 @@ void main() {
   vec3 total = uUseSky ? uSkyAmb[int(vSky + 0.5)] : uAmbient;
   float sunC = uLights ? 2.0 * floor(uSunEnt * vSun * ${SUN_Q}.0 + 0.5) : 0.0;
   uvec4 vx = texelFetch(uSprVox, ivec3(ij, layer), 0);
-  if (vTint.w > 0.5 && vx.a != 255u) { c.rgb = vTint.rgb; total = vec3(${EMISSIVE}); sunC = 0.0; }   // tinte plano (Entity.tint)
+  bool tinted = mod(vTint.w, 2.0) > 0.5;
+  if (tinted && vx.a != 255u) { c.rgb = vTint.rgb; total = vec3(${EMISSIVE}); sunC = 0.0; }   // tinte plano (Entity.tint)
   else if (vx.a != 255u && (vx.a & 128u) != 0u) { total = vec3(${EMISSIVE}); sunC = 0.0; }    // emisivo: su propia luz (frame2d.ts)
   else if (uLights && vOccSize.w != 0.0 && vx.a != 255u) {
     vec3 v = vec3(vx.rgb) - 128.0;
@@ -1094,7 +1107,8 @@ void main() {
   }
   oColor = vec4(c.rgb, 1.0);
   oLight = vec4(total, sunC);
-  oDepth = vec4(depth, 0.0, 0.0, 0.0);
+  bool lifted = uLiftVeil && vTint.w >= 1.5 && veilCover(ivec2(gl_FragCoord.xy) + uView) > 0;
+  oDepth = vec4(depth, lifted ? 1.0 : 0.0, 0.0, 0.0);
 }`;
 
 // ---- 0b) Las sombras de contacto: una elipse bajo los pies de cada entidad que multiplica la luz del suelo

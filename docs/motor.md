@@ -2028,6 +2028,15 @@ falta tapa su recuadro de pantalla: el trozo con la altura de lo que tiene, o ha
 - una tapada sube a 255 de golpe;
 - una que queda lista baja a 0 en `openFrames` cuadros.
 
+`Veil.step(baked, hold)`: con `hold` (un recuadro de la imagen), lo tapado dentro se queda tapado y lo ya abierto, abierto.
+Es para la caja de la sección: `hold = pintor.missingBox()` (`SectionPainter`) es su recuadro mientras le falte alguna
+franja por pintar, y `null` cuando están todas. Así el velo no la abre a medias (se veía el fondo de la cueva en lo
+pintado junto a lo que faltaba).
+
+```ts
+velo.step(win.baked, pintor.missingBox());
+```
+
 No lee el reloj: a 6x abre en los mismos cuadros, más lento en tiempo real. Sigue a la imagen al correrse la ventana
 (`amount` y `origin`, para que la textura vaya pegada al mundo). Memoria nueva solo si cambia el tamaño de la imagen.
 
@@ -2042,7 +2051,10 @@ los efectos):
   densidad (lo más denso es lo último en irse), su rgb el tono, y `color` lo tiñe en cada cuadro (de noche, con el
   clima).
 - Las entidades con `overVeil` hacen hueco con su silueta (el alfa de su sprite), las tape algo o no. Como mucho
-  `MAX_VEIL_HOLES` (4).
+  `MAX_VEIL_HOLES` (4). Por el hueco se ve la entidad, no lo que tenga delante: donde el velo tapa (`c > 0`), esa entidad
+  gana al escenario en la profundidad (`veilLifted`; en la GPU, una marca en su capa de entidades). Antes el hueco solo
+  dejaba de tapar, y una entidad escondida (bajo tierra, con la caja de la sección aún sin pintar) se veía como su
+  silueta rellena de lo que la tapaba. Donde el velo no tapa, el cuadro de siempre.
 - Sin el campo, con `null` o con un velo sin nada tapado, el cuadro es el de siempre, byte a byte.
 
 **Lo que cuesta.** En `app/viva.html` (andando 120 s a 6x, GPU, 9 x 11 trozos: ~6300 trozos de vóxeles), con

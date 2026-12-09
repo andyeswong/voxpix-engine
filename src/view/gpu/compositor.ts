@@ -13,7 +13,7 @@
 import { DIR_VECTORS, KEY_OFF, KEY_SPAN, unkey, FX_STRIDE, rgbOf } from '../../core';
 import { withEffectLights } from '../../world/effects';
 import { resolveLight } from '../../world/lightutil';
-import { sectionFor, ghostMix, entitySun, veilHoles } from '../../world/frame2d';
+import { sectionFor, ghostMix, entitySun, veilHoles, veilLifted } from '../../world/frame2d';
 import { veilTexOffset, MAX_VEIL_HOLES, type Veil } from '../../world/veil';
 import type { UiLayer } from '../../ui/ui';
 import { secIdx, windowBorderSpans, type SectionLayer } from '../../world/section';
@@ -649,17 +649,9 @@ export class GpuCompositor {
     }
     bindTex(gl, 11, gl.TEXTURE_2D, this.tUi, p.u.uUiTex);
   }
-  private bindLoadVeil(p: Program, o: Frame2DOptions, mode: number): void {
-    const gl = this.gl, f = mode === 0 ? o.veil ?? null : null, on = !!f && f.veil.any && f.veil.cols > 0;
-    gl.uniform1i(p.u.uLoadVeil, on ? 1 : 0);
-    this.tVeilNone ??= tex2D(gl, gl.RGBA8UI, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    if (!on) {
-      bindTex(gl, 6, gl.TEXTURE_2D, this.tVeilNone, p.u.uVeilAmt);
-      bindTex(gl, 9, gl.TEXTURE_2D, this.tVeilNone, p.u.uVeilTex);
-      bindTex(gl, 12, gl.TEXTURE_2D_ARRAY, this.tSprColor, p.u.uVeilSpr);
-      return;
-    }
-    const v = f!.veil, up = this.veilAmtUp;
+  // La textura de cuánto tapa cada baldosa del velo, al día (se sube solo si cambió)
+  private veilAmtTex(v: Veil): void {
+    const gl = this.gl, up = this.veilAmtUp;
     if (!this.tVeilAmt || up.cols !== v.cols || up.rows !== v.rows) {
       if (this.tVeilAmt) gl.deleteTexture(this.tVeilAmt);
       this.tVeilAmt = tex2D(gl, gl.R8UI, v.cols, v.rows, gl.RED_INTEGER, gl.UNSIGNED_BYTE, v.amount);
@@ -670,6 +662,19 @@ export class GpuCompositor {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, v.cols, v.rows, gl.RED_INTEGER, gl.UNSIGNED_BYTE, v.amount);
       up.v = v; up.version = v.version;
     }
+  }
+  private bindLoadVeil(p: Program, o: Frame2DOptions, mode: number): void {
+    const gl = this.gl, f = mode === 0 ? o.veil ?? null : null, on = !!f && f.veil.any && f.veil.cols > 0;
+    gl.uniform1i(p.u.uLoadVeil, on ? 1 : 0);
+    this.tVeilNone ??= tex2D(gl, gl.RGBA8UI, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    if (!on) {
+      bindTex(gl, 6, gl.TEXTURE_2D, this.tVeilNone, p.u.uVeilAmt);
+      bindTex(gl, 9, gl.TEXTURE_2D, this.tVeilNone, p.u.uVeilTex);
+      bindTex(gl, 12, gl.TEXTURE_2D_ARRAY, this.tSprColor, p.u.uVeilSpr);
+      return;
+    }
+    const v = f!.veil;
+    this.veilAmtTex(v);
     const tx = f!.texture ?? null;
     if (tx && this.veilTexUp !== tx) {
       if (this.tVeilTex) gl.deleteTexture(this.tVeilTex);
@@ -1253,6 +1258,7 @@ export class GpuCompositor {
     const radii = o.entityLightCap !== undefined ? state.lights.map((l) => resolveLight(l, o.time).radius) : undefined;
     // El rango de profundidad de las entidades de este cuadro, para el z-buffer (el mismo que usa la CPU)
     const range = entityDepthRange(sprites);
+    const lifted = veilLifted(state, b, o);
     for (let k = 0; k < n; k++) {
       const d = sprites[k]!, q = k * REC;
       const body = o.lights ? this.body(d.e.model) : null;
@@ -1268,7 +1274,9 @@ export class GpuCompositor {
       if (pick) { mask = 0; for (const i of pick) if (i < 32) mask |= 1 << i; mask >>>= 0; }
       ed[q + 16] = mask & 0xffff; ed[q + 17] = mask >>> 16;
       const tint = d.e.tint;
+      // (w: 1 si lleva tinte, + 2 si el velo la deja ver por su hueco)
       if (tint) { ed[q + 18] = tint[0]; ed[q + 19] = tint[1]; ed[q + 20] = tint[2]; ed[q + 21] = 1; } else ed[q + 21] = 0;
+      if (lifted?.has(d.e)) ed[q + 21] = ed[q + 21]! + 2;
       ed[q + 22] = entitySky(b, d, o);
       ed[q + 23] = sun ? entitySun(b, d, sun.table) : 0;
       cd[k * 3] = d.fx - o.vx; cd[k * 3 + 1] = d.fy - o.vy; cd[k * 3 + 2] = d.sry;
@@ -1310,6 +1318,12 @@ export class GpuCompositor {
     gl.uniform3fv(p.u.uDirs, DIR_VECTORS.flat());
     gl.uniform1i(p.u.uNLights, nLights);
     gl.uniform2f(p.u.uDepthRange, range[0], range[1]);
+    gl.uniform1i(p.u.uLiftVeil, lifted ? 1 : 0);
+    gl.uniform2i(p.u.uView, o.vx, o.vy);
+    // (subirla deja la textura entera en UPLOAD_UNIT, donde la escena, que va después, tiene su sampler del clima (float): con
+    // el tipo cruzado, su dibujo falla. Se vacía la unidad)
+    if (lifted) { this.veilAmtTex(o.veil!.veil); uploadTo(gl, gl.TEXTURE_2D, null); bindTex(gl, 5, gl.TEXTURE_2D, this.tVeilAmt, p.u.uVeilAmt); gl.uniform2i(p.u.uVeilTiles, o.veil!.veil.cols, o.veil!.veil.rows); }
+    else { this.tVeilNone ??= tex2D(gl, gl.RGBA8UI, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, new Uint8Array(4)); bindTex(gl, 5, gl.TEXTURE_2D, this.tVeilNone, p.u.uVeilAmt); gl.uniform2i(p.u.uVeilTiles, 1, 1); }
     gl.bindVertexArray(this.entVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.entBuf);
     gl.bufferData(gl.ARRAY_BUFFER, ed.subarray(0, n * REC), gl.DYNAMIC_DRAW);
@@ -1443,7 +1457,8 @@ export class GpuCompositor {
     const gl = this.gl;
     const color = tex2D(gl, gl.RGBA8, w, h, gl.RGBA, gl.UNSIGNED_BYTE, null);
     const light = tex2D(gl, gl.RGBA32F, w, h, gl.RGBA, gl.FLOAT, null);
-    const depth = tex2D(gl, gl.R32F, w, h, gl.RED, gl.FLOAT, null);
+    // (r: la profundidad; g: 1 si la entidad gana porque el velo la deja ver por su hueco, FRAG_ENTITY)
+    const depth = tex2D(gl, gl.RG32F, w, h, gl.RG, gl.FLOAT, null);
     const zbuf = gl.createRenderbuffer()!;
     gl.bindRenderbuffer(gl.RENDERBUFFER, zbuf);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH32F_STENCIL8, w, h);
@@ -1903,7 +1918,7 @@ export class Atlas3D {
   }
 }
 
-function uploadTo(gl: WebGL2RenderingContext, target: number, t: WebGLTexture): void {
+function uploadTo(gl: WebGL2RenderingContext, target: number, t: WebGLTexture | null): void {
   gl.activeTexture(gl.TEXTURE0 + UPLOAD_UNIT);
   gl.bindTexture(target, t);
 }

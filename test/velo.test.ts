@@ -429,14 +429,18 @@ describe('velo de carga', () => {
     const covered = frame2D(win.view.frame(), b, { ...o, veil: f });
     st.entities.find((e) => e.id === id)!.overVeil = true;
     const holed = frame2D(win.view.frame(), b, { ...o, veil: f });
-    let shown = 0, other = 0;
+    // (donde se ve sin velo, por su hueco lo mismo; donde algo la tapa, por su hueco ella y no lo de delante: el pie que se
+    // hunde en el suelo. Lo de enterrarla entera, en velo-hueco.test.ts)
+    let shown = 0, lifted = 0;
     for (let i = 0; i < o.vw * o.vh; i++) {
       const k = i * 4, same = [0, 1, 2, 3].every((ch) => holed[k + ch] === covered[k + ch]);
       if (same) continue;
-      expect([holed[k], holed[k + 1], holed[k + 2], holed[k + 3]]).toEqual([withEnt[k], withEnt[k + 1], withEnt[k + 2], withEnt[k + 3]]);
-      if ([0, 1, 2].some((ch) => withEnt[k + ch] !== plain[k + ch])) shown++; else other++;
+      if ([0, 1, 2].some((ch) => withEnt[k + ch] !== plain[k + ch])) {
+        shown++;
+        expect([holed[k], holed[k + 1], holed[k + 2], holed[k + 3]]).toEqual([withEnt[k], withEnt[k + 1], withEnt[k + 2], withEnt[k + 3]]);
+      } else { lifted++; expect([holed[k], holed[k + 1], holed[k + 2]]).not.toEqual([plain[k], plain[k + 1], plain[k + 2]]); }
     }
     expect(shown).toBeGreaterThan(10);
-    void other;
+    void lifted;
   });
 });

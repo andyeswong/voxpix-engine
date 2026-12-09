@@ -119,7 +119,8 @@ interface Scenario {
   // hecha aquí (si no, Bayer); hole: el jugador con overVeil; frames: cuadros desde que quedaron listos los del oeste
   // (big: textura de 264 x 264, que no es potencia de dos, con la deriva puesta para que en la vista caigan u = 1848 = 7 x 264 y
   // v = 528 = 2 x 264: donde la división en float32 de la GPU se quedaba una por debajo)
-  velo?: { tex?: boolean; big?: boolean; hole?: boolean; frames?: number; color?: [number, number, number] };
+  // (bury: el jugador hundido tantos vóxeles bajo el suelo: tapado por el escenario, el hueco lo enseña igual)
+  velo?: { tex?: boolean; big?: boolean; hole?: boolean; frames?: number; color?: [number, number, number]; bury?: number };
   // La interfaz (Frame2DOptions.ui): el ejemplo de src/samples/interfaz.ts en esa pestaña y a esa escala, con el puntero sobre
   // una casilla (su tooltip) si hover. Además del cuadro: una interfaz quieta no sube nada a la GPU, y con el puntero movido
   // sube solo lo que cambió (y ese cuadro también, CPU contra GPU)
@@ -605,6 +606,8 @@ SCENARIOS.push({ name: 'interfaz sobre el velo de carga y el hueco del jugador',
 SCENARIOS.push({ name: 'interfaz sin luces y fondo transparente', theme: 'medieval', ticks: 120, lights: false, clearBg: true, ui: { tab: 1, hover: true } });
 SCENARIOS.push({ name: 'interfaz con niebla, cielo y corte', theme: 'medieval', cave: true, fog: true, pos: [172, 170], ticks: 120, section: { width: 64, painter: true, z: 1 }, ui: { tab: 0 } });
 for (const q of [0, 1] as Quarter[]) SCENARIOS.push({ name: `velo de carga con textura de 264 (múltiplos exactos), giro ${q}`, theme: 'medieval', pos: [172, 170], quarter: q, ticks: 120, velo: { big: true, hole: true, frames: 3 } });
+for (const q of [0, 1] as Quarter[]) SCENARIOS.push({ name: `velo de carga con el jugador enterrado, giro ${q}`, theme: 'medieval', pos: [172, 170], quarter: q, ticks: 120, velo: { tex: true, hole: true, frames: 3, bury: 6 } });
+SCENARIOS.push({ name: 'velo de carga con el jugador enterrado, sin luces', theme: 'medieval', pos: [172, 170], ticks: 120, lights: false, velo: { tex: true, hole: true, frames: 3, bury: 6 } });
 SCENARIOS.push({ name: 'velo de carga con trama (sin textura)', theme: 'medieval', ticks: 120, velo: { frames: 5, color: [60, 64, 90] } });
 SCENARIOS.push({ name: 'velo de carga sin luces y fondo transparente', theme: 'medieval', ticks: 120, lights: false, clearBg: true, velo: { tex: true, hole: true, frames: 2 } });
 SCENARIOS.push({ name: 'velo de carga con niebla, cielo y corte', theme: 'medieval', cave: true, fog: true, pos: [172, 170], ticks: 120, section: { width: 64, painter: true, z: 1 }, velo: { tex: true, hole: true, frames: 4 } });
@@ -897,6 +900,7 @@ async function run(): Promise<void> {
       markVeil(b, block.filter((c) => c % src.cols < ccx), VEIL_READY);
       for (let k = 0; k < (sc.velo.frames ?? 3); k++) vv.step(b);
       if (sc.velo.hole) state.entities.find((e) => e.id === rt.entityId)!.overVeil = true;
+      if (sc.velo.bury) state.entities.find((e) => e.id === rt.entityId)!.z -= sc.velo.bury;
       let texture: { w: number; h: number; rgba: Uint8Array } | null = null;
       if (sc.velo.tex) {
         const w = 23, h = 17, rgba = new Uint8Array(w * h * 4);
@@ -1148,8 +1152,10 @@ async function run(): Promise<void> {
         const holed = [0, 1, 2, 3].some((ch) => all[k + ch] !== cpuFinal[k + ch]);
         if (veiled) r.loadVeilPx++;
         if (holed) r.loadHolePx++;
-        // (lo que pinta el velo, y lo que destapa el hueco, igual en la CPU y la GPU: es aritmética entera)
-        if ((veiled || holed) && [0, 1, 2, 3].some((ch) => cpuFinal[k + ch] !== gFinal[k + ch])) r.loadVeilDiffer++;
+        // (lo que pinta el velo, igual en la CPU y la GPU: es aritmética entera. Lo que destapa el hueco es la entidad con su
+        // luz, que gana donde el velo tapa aunque algo la tape: ±1 por canal, como el resto del cuadro)
+        const off = [0, 1, 2, 3].reduce((m, ch) => Math.max(m, Math.abs(cpuFinal[k + ch]! - gFinal[k + ch]!)), 0);
+        if ((veiled && !holed && off > 0) || (holed && off > 1)) r.loadVeilDiffer++;
       }
       if (r.loadVeilPx < 500 || (sc.velo.hole && r.loadHolePx < 20) || r.loadVeilDiffer) r.pass = false;
     }
