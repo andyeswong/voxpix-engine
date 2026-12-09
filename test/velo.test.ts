@@ -231,6 +231,14 @@ describe('velo de carga', () => {
       expect([tx, ty, m.cover[ty * m.cols + tx]]).toEqual([tx, ty, 0]);
     }
     expect(inView).toBeGreaterThanOrEqual(8);
+    // Y con el velo de verdad (una imagen nueva: lo tapado a 255 de golpe), nada en ningún píxel de lo que se ve, tampoco
+    // del borde blando de las baldosas tapadas de fuera
+    const veil = new Veil(24);
+    veil.step(b);
+    expect(veil.any).toBe(true);
+    let seen = 0;
+    for (let yy = y0; yy < y0 + vp[1]; yy++) for (let xx = x0; xx < x0 + vp[0]; xx++) { seen++; if (veilCoverAt(veil, xx, yy)) expect([xx, yy, veilCoverAt(veil, xx, yy)]).toEqual([xx, yy, 0]); }
+    expect(seen).toBe(vp[0] * vp[1]);
     const ref = new LiveWindow({ ...base([0, 0]), quarters: [1] });
     ref.turn(1);
     for (const j of rebakeChangedJobs(ref.baked, ref.view.bakeable().lights)) while (!j.run(Infinity));

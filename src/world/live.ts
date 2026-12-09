@@ -144,6 +144,12 @@ const restBase = (budget: unknown): number => (budget as { near?: { below: numbe
 // Cuántos updates seguidos con el objetivo en el mismo sitio cuentan como quieto (LiveWindow, rehorneado con near)
 export const STILL_UPDATES = 12;
 
+// El margen del núcleo (turnTo, bakeFirst) alrededor de la pantalla, en píxeles: lo de fuera queda sin pintar y el velo lo
+// tapa, y el velo se difumina media baldosa (VEIL_TILE) hacia la de al lado. Con 2 baldosas, ninguna baldosa tapada toca la
+// pantalla ni la de al lado de la pantalla, sea cual sea la alineación: nada del velo asoma en lo que se ve (con 16 asomaba
+// el borde blando cuando el borde de la pantalla pasaba de la mitad de su baldosa)
+export const CORE_MARGIN = 32;
+
 export class LiveWindow {
   readonly store: StaticVoxels;
   readonly state: WorldState;
@@ -262,7 +268,7 @@ export class LiveWindow {
     const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = cam.pointToView(lx, ly);
     const hx = Math.max(0, Math.min(vs.width - 1, Math.floor(vx))), hy = Math.max(0, Math.min(vs.depth - 1, Math.floor(vy)));
     const [px, py] = baked.cam.project(vx, vy, vs.height[hy * vs.width + hx]!);
-    const M = 16, x0 = Math.max(0, Math.min(baked.width - vp[0], Math.round(px) - vp[0] / 2)), y0 = Math.max(0, Math.min(baked.height - vp[1], Math.round(py) - vp[1] / 2));
+    const M = CORE_MARGIN, x0 = Math.max(0, Math.min(baked.width - vp[0], Math.round(px) - vp[0] / 2)), y0 = Math.max(0, Math.min(baked.height - vp[1], Math.round(py) - vp[1] / 2));
     const clip = { x0: x0 - M, y0: y0 - M, x1: x0 + vp[0] - 1 + M, y1: y0 + vp[1] - 1 + M };
     const near = chunksInScreen(baked, clip), nearSet = new Set(near);
     const hit = chunksInScreen(baked, clip, boxesOf(near)).filter((c) => nearSet.has(c));
@@ -420,7 +426,7 @@ export class LiveWindow {
             const [lx, ly] = this.toLocal(this.at[0], this.at[1]), [vx, vy] = cam.pointToView(lx, ly);
             const hx = Math.max(0, Math.min(src.width - 1, Math.floor(lx))), hy = Math.max(0, Math.min(src.depth - 1, Math.floor(ly)));
             const [px, py] = baked.cam.project(vx, vy, src.height[hy * src.width + hx]!);
-            const M = 16, x0 = Math.max(0, Math.min(baked.width - vp[0], Math.round(px) - vp[0] / 2)), y0 = Math.max(0, Math.min(baked.height - vp[1], Math.round(py) - vp[1] / 2));
+            const M = CORE_MARGIN, x0 = Math.max(0, Math.min(baked.width - vp[0], Math.round(px) - vp[0] / 2)), y0 = Math.max(0, Math.min(baked.height - vp[1], Math.round(py) - vp[1] / 2));
             clip = { x0: x0 - M, y0: y0 - M, x1: x0 + vp[0] - 1 + M, y1: y0 + vp[1] - 1 + M };
             // Primero con toda la altura (sin mirar alturas: una caja que contiene la de verdad), y las alturas solo de esos:
             // lo mismo que mirarlas en toda la ventana (que eran 5-8 ms con 11 x 13)

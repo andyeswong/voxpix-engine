@@ -2008,8 +2008,9 @@ que nunca se publicó en una imagen que se hace por partes:
 - `bakeWorldJob` empieza sin nada pintado y se pinta por bandas; `bakeWorld`, todo pintado (sin el campo).
 - `LiveWindow`, en el giro nuevo de `turnTo` y en `bakeFirst: 'view'`, deja sin pintar con `paintFresh(baked, cajas)` la
   huella de cada trozo con su altura (la de `chunkRect`, la misma que repinta su recuadro) y pintado lo demás (el fondo,
-  que ningún recuadro publicaría). El núcleo publica lo que se ve antes del cambio: en el cuadro del cambio no se tapa
-  nada de lo que se ve. Lo de fuera queda sin pintar hasta que la cola lo publica. (Antes el giro marcaba todo sin generar
+  que ningún recuadro publicaría). El núcleo publica lo que se ve antes del cambio, con `CORE_MARGIN` (32) píxeles de
+  margen: en el cuadro del cambio no se tapa nada de lo que se ve, tampoco con el borde blando del velo (que se difumina
+  media baldosa; con 16 asomaba cuando el borde de la pantalla pasaba de la mitad de su baldosa). Lo de fuera queda sin pintar hasta que la cola lo publica. (Antes el giro marcaba todo sin generar
   salvo el núcleo, y un trozo sin generar tapa hasta `topZ`: el velo tapaba ~86 % de la pantalla ya pintada, ~6 s.)
 - Con recorte (`rebakeJobs(..., clip)`), lo publicado queda pintado entero, también el borde del recorte, cuyo contorno
   puede quedar mal un rato: está fuera de lo que se ve y un contorno de antes no es negro.
