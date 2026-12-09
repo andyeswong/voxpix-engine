@@ -162,4 +162,26 @@ describe('el velo no abre la caja de la sección a medias', () => {
     expect(v.amount[at]).toBe(0);
     expect(veilMask(b).any).toBe(false);
   });
+
+  it('Veil.step con hold en una imagen nueva (un giro): la caja, tapada aunque lo de debajo esté pintado; luego, como siempre', () => {
+    const { b } = scene(false);
+    markVeilAll(b, VEIL_READY);
+    expect(veilMask(b).any).toBe(false);
+    const hold = { x0: 2 * VEIL_TILE + 3, y0: VEIL_TILE, x1: 3 * VEIL_TILE + 1, y1: 2 * VEIL_TILE - 1 };
+    const v = new Veil(4);
+    v.step(b, hold);
+    const inHold = (i: number) => { const ti = i % v.cols, tj = Math.floor(i / v.cols); return ti >= 2 && ti <= 3 && tj === 1; };
+    for (let i = 0; i < v.amount.length; i++) expect([i, v.amount[i]]).toEqual([i, inHold(i) ? 255 : 0]);
+    expect(v.any).toBe(true);
+    // Mientras falten franjas, tapada; con la caja pintada (sin hold), abre en openFrames
+    v.step(b, hold);
+    expect(v.amount[1 * v.cols + 2]).toBe(255);
+    const seen: number[] = [];
+    for (let k = 0; k < 5; k++) { v.step(b); seen.push(v.amount[1 * v.cols + 2]!); }
+    expect(seen).toEqual([191, 127, 63, 0, 0]);
+    // Sin hold, una imagen nueva sin nada que tapar no tapa nada
+    const v2 = new Veil(4);
+    v2.step(b);
+    expect(v2.any).toBe(false);
+  });
 });

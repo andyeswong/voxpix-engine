@@ -1,21 +1,30 @@
-// EL VELO DE CARGA: lo que tapa la parte de la imagen horneada que aún no está (trozos sin generar, o generados y sin
-// hornear), para que no se vea el negro de lo que falta. El motor sabe qué falta y lo da por baldosas de la imagen
-// (veilMask); el velo (Veil) lleva, por baldosa, cuánto tapa (0..255) y lo abre en unos cuadros al quedar lista; al
-// componer (Frame2DOptions.veil), la CPU y la GPU lo pintan igual, con la textura, el color y la deriva que dé el juego.
+// EL VELO DE CARGA: lo que tapa la parte de la imagen horneada que aún no está, para que no se vea el negro de lo que falta.
+// El motor sabe qué falta y lo da por baldosas de la imagen (veilMask); el velo (Veil) lleva, por baldosa, cuánto tapa
+// (0..255) y lo abre en unos cuadros al quedar lista; al componer (Frame2DOptions.veil), la CPU y la GPU lo pintan igual,
+// con la textura, el color y la deriva que dé el juego.
 //
-// El estado va por trozo de vóxeles del horneado (Baked.veilState): 0 listo, 1 sin generar, 2 sin hornear.
-// - Quien carga los trozos lo apunta (markVeil). LiveWindow lo hace sola: lo que entra al correrse la ventana entra
-//   como sin generar (lo corre shiftBakedJob con la imagen), y al escribirse un trozo pasa a sin hornear.
-// - Un trozo sin hornear queda listo cuando no le queda nada por pintar: ni cambios sin encolar ni un recuadro suyo en
-//   la cola (las luces y el cielo no cuentan: lo que tapa el velo es el negro, no la luz). Lo editado (picar) no pasa
-//   nunca por aquí: ya estaba listo.
+// Una baldosa se tapa por dos cosas:
+// - Lo pintado de la imagen (Baked.painted, en bake.ts): una baldosa que no está entera pintada. Pintado es lo publicado
+//   (un recuadro, una banda del horneado por partes); sin pintar, lo que nunca se publicó en esta imagen (la de un giro
+//   nuevo o la de bakeFirst fuera del núcleo) y lo que entra o se borra al correrse la ventana. Lo pintado y desactualizado
+//   (picar, la cola, las luces, el cielo) no tapa: se ve lo de antes hasta que se repinta.
+// - Los trozos que aún se generan, por trozo de vóxeles del horneado (Baked.veilState): 0 listo, 1 sin generar, 2 sin
+//   hornear. Quien carga los trozos lo apunta (markVeil). LiveWindow lo hace sola: lo que entra al correrse la ventana
+//   entra como sin generar (lo corre shiftBakedJob con la imagen), y al escribirse un trozo pasa a sin hornear. Uno sin
+//   hornear queda listo cuando no le queda nada por pintar: ni cambios sin encolar ni un recuadro suyo en la cola (las
+//   luces y el cielo no cuentan). Un trozo sin generar tapa hasta topZ (no se sabe su altura); uno sin hornear, hasta la
+//   suya.
 // Nada lee el reloj: el velo abre por cuadros (Veil.step), y a 6x abre igual de cuadros, más lento en tiempo real.
 import { CHUNK } from './state';
-import { RECT_TOKENS, type Baked } from './bake';
+import { RECT_TOKENS, paintTileArea, type Baked } from './bake';
 import type { Entity } from './state';
 
+// (el mismo que PAINT_TILE de bake.ts: lo pintado se cuenta por estas baldosas. Con número y no con PAINT_TILE: bake.ts y
+// veil.ts se importan en círculo y la constante aún no existiría al cargar este)
 export const VEIL_TILE = 16;
 export const VEIL_READY = 0, VEIL_MISSING = 1, VEIL_UNBAKED = 2;
+// (en la máscara: una baldosa sin generar ni sin hornear, pero no entera pintada)
+export const VEIL_UNPAINTED = 3;
 
 export interface VeilState { st: Uint8Array; serial: number }
 
@@ -48,7 +57,7 @@ export function markVeilAll(b: Baked, state: 0 | 1 | 2): void {
 export interface VeilMask {
   tile: number;
   cols: number; rows: number;
-  cover: Uint8Array;            // por baldosa: 0 lista, 1 sin generar, 2 sin hornear (si las dos, 1)
+  cover: Uint8Array;            // por baldosa: 0 lista, 1 sin generar, 2 sin hornear, 3 sin pintar (si varias, la primera)
   serial: number;               // cambia cuando cambia cover
   any: boolean;                 // ¿alguna baldosa tapada?
 }
@@ -71,6 +80,8 @@ interface MaskCache {
   appliedZ: Int16Array;
   n1: Uint16Array;
   n2: Uint16Array;
+  full: Uint16Array;            // los píxeles de cada baldosa dentro de la imagen (entera pintada: lo pintado llega a esto)
+  paint: number;                // lo pintado con lo que se rehicieron las baldosas (Painted.serial, o -1 sin él)
 }
 const masks = new WeakMap<Baked, MaskCache>();
 
@@ -83,12 +94,12 @@ export function veilMask(b: Baked): VeilMask {
   if (!m || m.mask.cols !== cols || m.mask.rows !== rows || m.pend.length !== N) {
     m = { mask: { tile: VEIL_TILE, cols, rows, cover: new Uint8Array(cols * rows), serial: 0, any: false }, key: new Float64Array(7).fill(NaN), coverKey: new Float64Array(2).fill(NaN),
       pend: new Uint8Array(N), zTop: new Int16Array(N), zVer: new Float64Array(N).fill(-1), zShifts: b.shifts ?? 0,
-      applied: new Uint8Array(N), appliedZ: new Int16Array(N), n1: new Uint16Array(cols * rows), n2: new Uint16Array(cols * rows) };
+      applied: new Uint8Array(N), appliedZ: new Int16Array(N), n1: new Uint16Array(cols * rows), n2: new Uint16Array(cols * rows), full: new Uint16Array(cols * rows), paint: NaN };
+    for (let ty = 0; ty < rows; ty++) for (let tx = 0; tx < cols; tx++) m.full[ty * cols + tx] = paintTileArea(b.width, b.height, tx, ty);
     masks.set(b, m);
   }
-  const v = b.veilState;
+  const v = veilState(b);
   const mask = m.mask, cover = mask.cover;
-  if (!v) { if (mask.any) { cover.fill(0); mask.any = false; mask.serial++; } m.coverKey.fill(NaN); return mask; }
   const st = v.st, k = m.key, zVer = m.zVer, dv = s.dataVersions;
   // La caché de alturas va por trozo: al correrse la ventana, se corre con ellos (dataVersions también se corre). Sin esto,
   // en el cuadro del corrimiento se volvían a medir todos los que faltan (con ~6000, el máximo de Veil.step: ~4,5 ms a 1x)
@@ -136,9 +147,9 @@ export function veilMask(b: Baked): VeilMask {
   }
   // 2) Las baldosas: el recuadro de pantalla de cada trozo que falta (como chunkRect: el trozo con su altura; uno sin
   // generar no tiene altura, va hasta topZ). Solo lo de los trozos que cambiaron
-  const ck = m.coverKey;
-  if (!heights && ck[0] === v.serial && ck[1] === (b.shifts ?? 0)) return mask;
-  ck[0] = v.serial; ck[1] = b.shifts ?? 0;
+  const ck = m.coverKey, p = b.painted, pn = p && p.px.length === b.width * b.height ? p.n : null, ps = pn ? p!.serial : -1;
+  if (!heights && ck[0] === v.serial && ck[1] === (b.shifts ?? 0) && m.paint === ps) return mask;
+  ck[0] = v.serial; ck[1] = b.shifts ?? 0; m.paint = ps;
   const { applied, appliedZ, n1, n2, zTop } = m;
   const a = b.options.oblique?.y ?? 1, O = b.options.originY, W = b.width, H = b.height;
   // (suma d a las cuentas de las baldosas del recuadro del trozo c con estado sc y altura Z1, y pone al día su cover)
@@ -153,10 +164,8 @@ export function veilMask(b: Baked): VeilMask {
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const i = ty * cols + tx;
       n[i] = n[i]! + d;
-      cover[i] = n1[i] ? VEIL_MISSING : n2[i] ? VEIL_UNBAKED : 0;
     }
   };
-  let changed = false;
   for (let c = 0; c < N; c++) {
     const sc = st[c]!;
     let Z1 = b.topZ;
@@ -175,14 +184,17 @@ export function veilMask(b: Baked): VeilMask {
     if (was) apply(c, was, appliedZ[c]!, -1);
     if (sc) apply(c, sc, Z1, 1);
     applied[c] = sc; appliedZ[c] = Z1;
-    changed = true;
   }
-  if (changed) {
-    let any = false;
-    for (let i = 0; i < cover.length; i++) if (cover[i]) { any = true; break; }
-    if (any || mask.any) mask.serial++;
-    mask.any = any;
+  // Las baldosas: lo de los trozos, y si no, lo pintado
+  const full = m.full;
+  let any = false, diff = false;
+  for (let i = 0; i < cover.length; i++) {
+    const t = n1[i] ? VEIL_MISSING : n2[i] ? VEIL_UNBAKED : pn && pn[i]! < full[i]! ? VEIL_UNPAINTED : 0;
+    if (t !== cover[i]) { cover[i] = t; diff = true; }
+    if (t) any = true;
   }
+  if (diff) mask.serial++;
+  mask.any = any;
   return mask;
 }
 
@@ -201,8 +213,9 @@ export class Veil {
   private shifts = 0;
   constructor(public openFrames: number) {}
   // hold: un recuadro de la imagen (píxeles) que no se abre mientras se pase: lo tapado en él se queda tapado (lo ya abierto,
-  // abierto). Para la caja de la sección con franjas sin pintar (SectionPainter.missingBox): abierta antes de tiempo se veía
-  // a medias, con el fondo de la cueva en lo pintado y nada en lo demás
+  // abierto); con una imagen nueva (un giro), tapado entero. Para la caja de la sección con franjas sin pintar
+  // (SectionPainter.missingBox): abierta antes de tiempo se veía a medias, con el fondo de la cueva en lo pintado y nada en
+  // lo demás. (La sección es otra capa: lo pintado de la imagen no sabe de sus franjas)
   step(b: Baked, hold?: { x0: number; y0: number; x1: number; y1: number } | null): void {
     const m = veilMask(b), n = m.cols * m.rows;
     let fresh = false;
@@ -236,8 +249,8 @@ export class Veil {
     const hj0 = hold ? Math.max(0, Math.floor(hold.y0 / VEIL_TILE)) : 1, hj1 = hold ? Math.min(rows - 1, Math.floor(hold.y1 / VEIL_TILE)) : 0;
     for (let i = 0; i < n; i++) {
       const a = A[i]!, ti = i % cols, tj = (i - ti) / cols;
-      const held = !fresh && a > 0 && ti >= hi0 && ti <= hi1 && tj >= hj0 && tj <= hj1;
-      const t = cover[i] ? 255 : held ? a : fresh ? 0 : a > d ? a - d : 0;
+      const inHold = ti >= hi0 && ti <= hi1 && tj >= hj0 && tj <= hj1;
+      const t = cover[i] || (fresh && inHold) ? 255 : inHold && a > 0 ? a : fresh ? 0 : a > d ? a - d : 0;
       if (t !== a) { A[i] = t; changed = true; }
       if (t) any = true;
     }

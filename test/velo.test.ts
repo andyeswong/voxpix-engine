@@ -1,9 +1,9 @@
-// El velo de carga (src/world/veil.ts): qué falta de la imagen (sin generar o sin hornear), por trozo de vóxeles y por
-// baldosa; el velo que lo tapa y se abre por cuadros; y cómo se pinta en la CPU (la GPU, en el oráculo: "velo de carga").
+// El velo de carga (src/world/veil.ts): qué falta de la imagen (sin pintar, por píxel; sin generar o sin hornear, por trozo
+// de vóxeles) y por baldosa; el velo que lo tapa y se abre por cuadros; y cómo se pinta en la CPU (la GPU, en el oráculo: "velo de carga").
 // La prueba de fondo: andando con la ventana viva, en ningún cuadro hay un píxel de la imagen distinto del de una ventana
 // hecha de nuevo ahí (qué vóxel y qué cara se ve) que no esté bajo una baldosa tapada
 import { describe, it, expect } from 'vitest';
-import { material, Model, unkey, type Palette } from '../src/core';
+import { material, Model, type Palette } from '../src/core';
 import type { RegionSpec } from '../src/world/regiongen';
 import { FrameBudget } from '../src/view/budget';
 import { LiveWindow, type Trozo } from '../src/world/live';
@@ -30,8 +30,8 @@ const SPEC: RegionSpec = {
 };
 const TB = 4, TV = TB * B;                       // un trozo: 4 x 4 bloques = 32 x 32 vóxeles (2 x 2 trozos de vóxeles)
 import { BlockSet, type VoxsetFile } from '../src/world/blocks';
-import { rebakeChangedJobs, type Baked } from '../src/world/bake';
-import { veilMask, veilState, markVeil, markVeilAll, applyVeil, veilCoverAt, Veil, VEIL_TILE, VEIL_READY, VEIL_MISSING, VEIL_UNBAKED, VEIL_BAYER, type VeilFrame } from '../src/world/veil';
+import { PAINT_TILE, rebakeChangedJobs, bakeWorld, bakeWorldJob, shiftBaked, markPainted, paintOf, renderRect, type Baked } from '../src/world/bake';
+import { veilMask, veilState, markVeil, markVeilAll, applyVeil, veilCoverAt, Veil, VEIL_TILE, VEIL_READY, VEIL_MISSING, VEIL_UNBAKED, VEIL_UNPAINTED, VEIL_BAYER, type VeilFrame } from '../src/world/veil';
 import { frame2D, type Frame2DOptions } from '../src/world/frame2d';
 import { CHUNK } from '../src/world/state';
 
@@ -52,30 +52,22 @@ function uncovered(b: Baked, r: Baked): { differ: number; bare: number } {
   }
   return { differ, bare };
 }
-// Lo que acaba de quedar listo (en st y no en prev) ya está pintado: los píxeles que en la ventana hecha de nuevo r son de sus
-// vóxeles, iguales en b. Devuelve cuántos trozos quedaron listos y cuántos de esos píxeles no lo están (y pone prev al día)
-function readyPainted(b: Baked, r: Baked, prev: Uint8Array): { ready: number; wrong: number } {
-  const st = veilState(b).st, cols = b.source.cols;
-  let ready = 0, wrong = 0;
-  for (let c = 0; c < st.length; c++) {
-    if (st[c] !== VEIL_READY || prev[c] === VEIL_READY) continue;
-    ready++;
-    const cx = c % cols, cy = Math.floor(c / cols);
-    for (let i = 0; i < b.width * b.height; i++) {
-      const k = r.pick[i]!;
-      if (Number.isNaN(k)) continue;
-      const [vx, vy] = unkey(k);
-      if (Math.floor(vx / CHUNK) === cx && Math.floor(vy / CHUNK) === cy && b.pick[i] !== k) wrong++;
-    }
-  }
-  prev.set(st);
-  return { ready, wrong };
+// Las baldosas que se acaban de abrir (tapadas en prev y no ahora: pone prev al día). Que lo que se abre esté bien lo dice
+// uncovered en cada cuadro; esto, que la prueba vio abrirse algo
+function opened(b: Baked, prev: { cover: Uint8Array | null }): number {
+  const c = veilMask(b).cover;
+  let n = 0;
+  if (prev.cover && prev.cover.length === c.length) for (let i = 0; i < c.length; i++) if (prev.cover[i] && !c[i]) n++;
+  prev.cover = c.slice();
+  return n;
 }
-// Las baldosas calculadas de cero desde los estados (lo que la máscara lleva por cuentas): el recuadro de cada trozo que
-// falta, con la altura de lo que tiene si está sin hornear y hasta topZ si está sin generar
+// Las baldosas calculadas de cero: el recuadro de cada trozo que falta (con la altura de lo que tiene si está sin hornear y
+// hasta topZ si está sin generar), y si no, las que no están enteras pintadas
 function coverFromScratch(b: Baked): Uint8Array {
   const m = veilMask(b), s = b.source, st = veilState(b).st, out = new Uint8Array(m.cols * m.rows);
   const a = b.options.oblique?.y ?? 1, O = b.options.originY;
+  const px = b.painted?.px;
+  if (px) for (let y = 0; y < b.height; y++) for (let x = 0; x < b.width; x++) if (!px[y * b.width + x]) out[Math.floor(y / VEIL_TILE) * m.cols + Math.floor(x / VEIL_TILE)] = VEIL_UNPAINTED;
   for (let c = 0; c < st.length; c++) {
     const sc = st[c]!;
     if (!sc) continue;
@@ -87,15 +79,16 @@ function coverFromScratch(b: Baked): Uint8Array {
     if (px0 > px1 || py0 > py1) continue;
     for (let ty = Math.floor(py0 / VEIL_TILE); ty <= Math.floor(py1 / VEIL_TILE); ty++) for (let tx = Math.floor(px0 / VEIL_TILE); tx <= Math.floor(px1 / VEIL_TILE); tx++) {
       const i = ty * m.cols + tx;
-      if (!out[i] || sc < out[i]!) out[i] = sc;
+      if (!out[i] || out[i] === VEIL_UNPAINTED || sc < out[i]!) out[i] = sc;
     }
   }
   return out;
 }
 const states = (b: Baked) => { const n = [0, 0, 0]; for (const v of veilState(b).st) n[v]!++; return n; };
+const unpainted = (b: Baked) => veilMask(b).cover.some((t) => t === VEIL_UNPAINTED);
 
 describe('velo de carga', () => {
-  it('andando con la ventana viva: lo que entra, tapado; en ningún cuadro queda a la vista algo sin hornear; al final, nada tapado', () => {
+  it('andando con la ventana viva: lo que entra, tapado; en ningún cuadro queda a la vista algo sin pintar; al final, nada tapado', () => {
     const win = new LiveWindow(base([0, 0]));
     const b0 = win.baked;
     expect(states(b0)).toEqual([veilState(b0).st.length, 0, 0]);
@@ -103,9 +96,9 @@ describe('velo de carga', () => {
     const budget = stepBudget();
     // El juego: cada cuadro, update, lo cambiado del giro de ahora y la cola (una unidad por trabajo)
     const frame = (x: number, y: number) => { win.update(x, y, budget); for (const j of rebakeChangedJobs(win.baked, win.view.bakeable().lights)) budget.push(j); budget.run(); };
-    let x = TV / 2, y = TV / 2, frames = 0, checked = 0, differSeen = 0, coveredSeen = 0, shifts = 0, lastTx = win.tx0, lastTy = win.ty0, readyNow = 0, wrong = 0;
+    let x = TV / 2, y = TV / 2, frames = 0, checked = 0, differSeen = 0, coveredSeen = 0, shifts = 0, lastTx = win.tx0, lastTy = win.ty0, openedNow = 0;
     const refs = new Map<string, Baked>();
-    let prev = veilState(b0).st.slice();
+    const prev = { cover: null as Uint8Array | null };
     for (let s = 0; s < 6 * 8; s++) {
       if (s < 32) x += TV / 8; else y += TV / 8;
       for (let k = 0; k < 400; k++) {
@@ -116,39 +109,39 @@ describe('velo de carga', () => {
           const [, miss] = states(win.baked);
           expect(miss).toBeGreaterThan(0);
           expect(veilMask(win.baked).any).toBe(true);
+          prev.cover = null;
         }
         // Cada cuadro: contra una ventana hecha de nuevo ahí (una por sitio)
         {
           const key = `${win.tx0},${win.ty0}`;
           let ref = refs.get(key);
-          if (!ref) { const w = new LiveWindow(base([win.tx0 + 2, win.ty0 + 2])); expect([w.tx0, w.ty0]).toEqual([win.tx0, win.ty0]); ref = w.baked; refs.set(key, ref); prev = veilState(win.baked).st.slice(); }
+          if (!ref) { const w = new LiveWindow(base([win.tx0 + 2, win.ty0 + 2])); expect([w.tx0, w.ty0]).toEqual([win.tx0, win.ty0]); ref = w.baked; refs.set(key, ref); }
           const u = uncovered(win.baked, ref);
           expect(u.bare).toBe(0);
           differSeen += u.differ; checked++;
           // (las baldosas por cuentas, también tras los corrimientos, como calculadas de cero)
           expect(Array.from(veilMask(win.baked).cover)).toEqual(Array.from(coverFromScratch(win.baked)));
           if (veilMask(win.baked).any) coveredSeen++;
-          const rp = readyPainted(win.baked, ref, prev);
-          readyNow += rp.ready; wrong += rp.wrong;
+          openedNow += opened(win.baked, prev);
         }
         if (!win.busy && !budget.pending) break;
       }
     }
     for (let k = 0; k < 20000 && (win.busy || budget.pending); k++) frame(x, y);
     frame(x, y);
-    // (la prueba miró cuadros con algo sin hornear y con el velo puesto: si no, no prueba nada)
+    // (la prueba miró cuadros con algo sin pintar y con el velo puesto: si no, no prueba nada)
     expect(shifts).toBeGreaterThanOrEqual(3);
     expect(checked).toBeGreaterThan(200);
     expect(differSeen).toBeGreaterThan(1000);
-    expect(readyNow).toBeGreaterThan(20);
-    expect(wrong).toBe(0);
+    expect(openedNow).toBeGreaterThan(20);
     expect(coveredSeen).toBeGreaterThan(5);
-    // Al final todo listo y nada tapado
+    // Al final todo listo, todo pintado y nada tapado
     expect(states(win.baked)).toEqual([veilState(win.baked).st.length, 0, 0]);
+    expect(paintOf(win.baked).px.every((v) => v === 1)).toBe(true);
     expect(veilMask(win.baked).any).toBe(false);
   }, 120_000);
 
-  it('con un giro más vivo (quarters: [1]): su copia girada se pone al día al escribirse cada trozo, y en ningún cuadro queda a la vista algo sin hornear en ese giro', () => {
+  it('con un giro más vivo (quarters: [1]): su copia girada se pone al día al escribirse cada trozo, y en ningún cuadro queda a la vista algo sin pintar en ese giro', () => {
     const win = new LiveWindow({ ...base([0, 0]), quarters: [1] });
     const budget = stepBudget();
     // (las ventanas hechas de nuevo, una por sitio: se comprueba cada cuadro)
@@ -159,8 +152,8 @@ describe('velo de carga', () => {
       if (!r) { const w = new LiveWindow({ ...base([win.tx0 + 2, win.ty0 + 2]), quarters: [1] }); r = w.viewOf(1)!.baked; refs.set(k, r); }
       return r;
     };
-    let x = TV / 2, checked = 0, differSeen = 0, readyNow = 0, wrong = 0, prevAt = win.tx0;
-    let prev = veilState(win.viewOf(1)!.baked).st.slice();
+    let x = TV / 2, checked = 0, differSeen = 0, openedNow = 0, prevAt = win.tx0;
+    const prev = { cover: null as Uint8Array | null };
     for (let s = 0; s < 2 * 8; s++) {
       x += TV / 8;
       for (let k = 0; k < 400; k++) {
@@ -168,22 +161,18 @@ describe('velo de carga', () => {
         const b1 = win.viewOf(1)!.baked, r1 = refOf(), u = uncovered(b1, r1);
         expect(u.bare).toBe(0);
         differSeen += u.differ; checked++;
-        // Lo que acaba de quedar listo ya está pintado (si quedara listo antes, las baldosas de sus vecinos aún tapadas lo
-        // esconderían: lo de arriba no lo vería). Tras un corrimiento, contra lo de antes corrido
-        if (win.tx0 !== prevAt) { prevAt = win.tx0; prev = veilState(b1).st.slice(); }
-        const rp = readyPainted(b1, r1, prev);
-        readyNow += rp.ready; wrong += rp.wrong;
+        if (win.tx0 !== prevAt) { prevAt = win.tx0; prev.cover = null; }
+        openedNow += opened(b1, prev);
         if (!win.busy && !budget.pending) break;
       }
     }
     expect(win.tx0).toBe(-1);
-    expect(readyNow).toBeGreaterThan(8);
-    expect(wrong).toBe(0);
+    expect(openedNow).toBeGreaterThan(8);
     expect(checked).toBeGreaterThan(100);
     expect(differSeen).toBeGreaterThan(1000);
   }, 120_000);
 
-  it('picar no tapa: lo editado ya estaba listo, aunque su rehorneado siga en la cola', () => {
+  it('picar no tapa: lo pintado sigue pintado, aunque su rehorneado siga en la cola', () => {
     const win = new LiveWindow(base([0, 0]));
     const budget = stepBudget();
     for (let z = 20; z < 40; z++) for (let y = 5; y < 15; y++) for (let x = TV + 4; x < TV + 14; x++) { const [lx, ly] = win.toLocal(x, y); win.store.set(lx, ly, z, 0); }
@@ -206,7 +195,7 @@ describe('velo de carga', () => {
       const st = states(win.baked);
       if (st[2]) sawUnbaked++;
       if (st[0] && st[0] < n) partial++;
-      if (k % 11 === 0) expect(uncovered(win.baked, ref.baked).bare).toBe(0);
+      expect(uncovered(win.baked, ref.baked).bare).toBe(0);
     }
     expect(k).toBeLessThan(20000);
     expect(sawUnbaked).toBeGreaterThan(0);
@@ -215,40 +204,55 @@ describe('velo de carga', () => {
     expect(veilMask(win.baked).any).toBe(false);
   }, 60_000);
 
-  it('girar con fundido (turnTo): en el cambio, lo de fuera del núcleo tapado hasta hornearse en el giro nuevo; al final, nada', () => {
-    const win = new LiveWindow({ ...base([0, 0]), viewport: [64, 40] });
+  it('girar con fundido (turnTo): en el cambio, nada tapado en lo que se ve (lo pintó el núcleo); lo de fuera, sin pintar hasta hornearse; al final, nada', () => {
+    const vp = [64, 40] as const;
+    const win = new LiveWindow({ ...base([0, 0]), viewport: [vp[0], vp[1]] });
     const budget = stepBudget();
     const frame = () => { win.update(TV / 2, TV / 2, budget); for (const j of rebakeChangedJobs(win.baked, win.view.bakeable().lights)) budget.push(j); budget.run(); };
     win.turnTo(1);
     let k = 0;
     for (; k < 200000 && win.turning?.phase === 'core'; k++) frame();
     expect(win.quarter).toBe(1);
-    const n = veilState(win.baked).st.length, st = states(win.baked);
-    expect(st[0]).toBeGreaterThan(0);
-    expect(st[0]).toBeLessThan(n);
-    expect(veilMask(win.baked).any).toBe(true);
+    const b = win.baked, n = veilState(b).st.length;
+    // (todo escrito: nada sin generar; lo de fuera del núcleo, sin pintar)
+    expect(states(b)).toEqual([n, 0, 0]);
+    const m = veilMask(b);
+    expect(m.any).toBe(true);
+    expect(unpainted(b)).toBe(true);
+    // Lo que se ve (el recuadro de la pantalla alrededor del objetivo, como lo calcula turnTo): ninguna baldosa tapada
+    const src = win.view.static, cam = win.view.camera;
+    const [lx, ly] = win.toLocal(TV / 2, TV / 2), [vx, vy] = cam.pointToView(lx, ly);
+    const hx = Math.max(0, Math.min(src.width - 1, Math.floor(vx))), hy = Math.max(0, Math.min(src.depth - 1, Math.floor(vy)));
+    const [px, py] = b.cam.project(vx, vy, src.height[hy * src.width + hx]!);
+    const x0 = Math.max(0, Math.min(b.width - vp[0], Math.round(px) - vp[0] / 2)), y0 = Math.max(0, Math.min(b.height - vp[1], Math.round(py) - vp[1] / 2));
+    let inView = 0;
+    for (let ty = Math.floor(y0 / VEIL_TILE); ty <= Math.floor((y0 + vp[1] - 1) / VEIL_TILE); ty++) for (let tx = Math.floor(x0 / VEIL_TILE); tx <= Math.floor((x0 + vp[0] - 1) / VEIL_TILE); tx++) {
+      inView++;
+      expect([tx, ty, m.cover[ty * m.cols + tx]]).toEqual([tx, ty, 0]);
+    }
+    expect(inView).toBeGreaterThanOrEqual(8);
     const ref = new LiveWindow({ ...base([0, 0]), quarters: [1] });
     ref.turn(1);
     for (const j of rebakeChangedJobs(ref.baked, ref.view.bakeable().lights)) while (!j.run(Infinity));
+    expect(uncovered(b, ref.baked).bare).toBe(0);
     for (k = 0; k < 50000 && (win.busy || budget.pending); k++) { frame(); if (k % 13 === 0) expect(uncovered(win.baked, ref.baked).bare).toBe(0); }
     frame();
     expect(states(win.baked)).toEqual([n, 0, 0]);
     expect(veilMask(win.baked).any).toBe(false);
   }, 60_000);
 
-  it('bakeFirst view: lo de fuera del núcleo, tapado hasta que la cola lo hornea', () => {
+  it('bakeFirst view: lo de fuera del núcleo, sin pintar y tapado hasta que la cola lo hornea', () => {
     const win = new LiveWindow({ ...base([0, 0]), viewport: [64, 40], bakeFirst: 'view' });
     const ref = new LiveWindow(base([0, 0]));
     const n = veilState(win.baked).st.length;
-    // (sin hornear lo que no está en el núcleo; lo del núcleo, listo en cuanto se mira)
     expect(veilMask(win.baked).any).toBe(true);
-    const st = states(win.baked);
-    expect(st[0]).toBeGreaterThan(0);
-    expect(st[2]).toBeGreaterThan(0);
+    expect(unpainted(win.baked)).toBe(true);
+    expect(veilMask(win.baked).cover.some((t) => t === 0)).toBe(true);
     expect(uncovered(win.baked, ref.baked).bare).toBe(0);
     const budget = stepBudget();
     for (let k = 0; k < 50000 && (win.busy || budget.pending); k++) { win.update(TV / 2, TV / 2, budget); budget.run(); if (k % 17 === 0) expect(uncovered(win.baked, ref.baked).bare).toBe(0); }
     expect(states(win.baked)).toEqual([n, 0, 0]);
+    expect(veilMask(win.baked).any).toBe(false);
   }, 60_000);
 
   it('lo que tapa el velo es lo que falta pintar: un trozo sin hornear queda listo al publicarse su recuadro, sin esperar al cielo ni a las luces', () => {
@@ -271,7 +275,7 @@ describe('velo de carga', () => {
     for (const j of jobs) while (!j.run(Infinity));
   });
 
-  it('la máscara: por baldosa, el recuadro de pantalla del trozo; sin cambios, la misma sin rehacerse', () => {
+  it('la máscara: por baldosa, el recuadro de pantalla del trozo, y lo que no está entero pintado; sin cambios, la misma sin rehacerse', () => {
     const win = new LiveWindow(base([0, 0]));
     const b = win.baked, s = b.source;
     const m0 = veilMask(b), serial0 = m0.serial;
@@ -285,7 +289,7 @@ describe('velo de carga', () => {
     // Tapa las columnas del trozo (con 1 píxel de margen) y sus filas hasta topZ
     const a = b.options.oblique?.y ?? 1, O = b.options.originY;
     const X0 = 3 * CHUNK, Y0 = 2 * CHUNK, Y1 = Y0 + CHUNK - 1;
-    const tile = (x: number, y: number) => m1.cover[Math.floor(y / VEIL_TILE) * m1.cols + Math.floor(x / VEIL_TILE)];
+    const tile = (x: number, y: number) => { const mm = veilMask(b); return mm.cover[Math.floor(y / VEIL_TILE) * mm.cols + Math.floor(x / VEIL_TILE)]; };
     expect(tile(X0 + 8, Math.floor(O - a * (Y0 + 8)))).toBe(VEIL_MISSING);
     expect(tile(X0 + 8, Math.floor(O - a * (Y1 + 1) - b.topZ))).toBe(VEIL_MISSING);
     expect(tile(X0 + 8 + 2 * VEIL_TILE, Math.floor(O - a * (Y0 + 8)))).toBe(0);
@@ -317,6 +321,96 @@ describe('velo de carga', () => {
     b.version = s.clock;
     expect(veilMask(b).any).toBe(false);
     expect(veilState(b).st[c]).toBe(VEIL_READY);
+
+    // Sin pintar: un solo píxel tapa su baldosa (y solo esa)
+    const PX = 5 * VEIL_TILE + 7, PY = 4 * VEIL_TILE + 3;
+    const s1 = veilMask(b).serial;
+    markPainted(b, { x0: PX, y0: PY, x1: PX, y1: PY }, 0);
+    expect(veilMask(b).serial).toBeGreaterThan(s1);
+    expect(tile(PX, PY)).toBe(VEIL_UNPAINTED);
+    expect(veilMask(b).cover.filter((t) => t).length).toBe(1);
+    // Una baldosa pintada por dos recuadros que la parten (ninguno la cubre entera): entera, abierta
+    const B0 = 6 * VEIL_TILE, BY = 2 * VEIL_TILE;
+    markPainted(b, { x0: B0 - 4, y0: BY - 4, x1: B0 + VEIL_TILE + 4, y1: BY + 2 * VEIL_TILE + 4 }, 0);
+    markPainted(b, { x0: PX, y0: PY, x1: PX, y1: PY }, 1);
+    expect(tile(B0 + 1, BY + 1)).toBe(VEIL_UNPAINTED);
+    markPainted(b, { x0: B0 - 10, y0: BY - 10, x1: B0 + 6, y1: BY + 2 * VEIL_TILE + 10 }, 1);
+    expect(tile(B0 + 1, BY + 1)).toBe(VEIL_UNPAINTED);
+    markPainted(b, { x0: B0 + 7, y0: BY - 10, x1: B0 + VEIL_TILE + 10, y1: BY + 2 * VEIL_TILE + 10 }, 1);
+    expect(veilMask(b).any).toBe(false);
+    // Las cuentas por baldosa, como contadas de cero
+    expect(Array.from(veilMask(b).cover)).toEqual(Array.from(coverFromScratch(b)));
+  });
+
+  it('las baldosas del velo son las de lo pintado', () => { expect(VEIL_TILE).toBe(PAINT_TILE); });
+
+  it('un horneado entero está todo pintado; uno por partes (bakeWorldJob) se pinta por bandas', () => {
+    const win = new LiveWindow(base([0, 0]));
+    const b = bakeWorld(win.view.bakeable(), OPTS);
+    expect(veilMask(b).any).toBe(false);
+    expect(b.painted).toBeUndefined();
+    const { baked: bj, job } = bakeWorldJob(win.view.bakeable(), OPTS);
+    expect(veilMask(bj).any).toBe(true);
+    expect(veilMask(bj).cover.every((t) => t === VEIL_UNPAINTED)).toBe(true);
+    // A medias: las bandas de arriba pintadas, las de abajo no
+    let k = 0, half = false;
+    for (; k < 100000 && !job.run(-1e12); k++) {
+      const px = paintOf(bj).px, top = px[0] === 1, bottom = px[px.length - 1] === 1;
+      if (top && !bottom) half = true;
+      expect(!bottom || top).toBe(true);
+    }
+    expect(half).toBe(true);
+    expect(veilMask(bj).any).toBe(false);
+  });
+
+  it('corrimiento: lo pintado se corre con la imagen (lo que entra y lo borrado, pintado: lo tapa el velo por trozo)', () => {
+    const win = new LiveWindow(base([0, 0]));
+    const b = bakeWorld(win.view.bakeable(), { ...OPTS, warmExposure: false });
+    const W = b.width;
+    // Un punto sin pintar; tras correrse un trozo al este y uno al sur, en x - CHUNK, y + rows (píxel nuevo (x, y) = viejo
+    // (x + dx, y - rows))
+    const PX = 3 * CHUNK + 5, PY = 40;
+    markPainted(b, { x0: PX, y0: PY, x1: PX + 1, y1: PY }, 0);
+    shiftBaked(b, 1, 1);
+    const ls = b.lastShift!, p = paintOf(b);
+    expect(ls.dx).toBe(CHUNK);
+    const at: number[] = [];
+    for (let i = 0; i < p.px.length; i++) if (!p.px[i]) at.push(i);
+    expect(at).toEqual([(PY + ls.rows) * W + PX - ls.dx, (PY + ls.rows) * W + PX - ls.dx + 1]);
+    expect(Array.from(veilMask(b).cover)).toEqual(Array.from(coverFromScratch(b)));
+    expect(veilMask(b).cover.filter((t) => t).length).toBe(1);
+  });
+
+  it('lo que llega de fuera caducado no pinta: lo sin pintar sigue tapado hasta que se publica lo de ahora', () => {
+    const win = new LiveWindow(base([0, 0]));
+    const b = win.baked, s = b.source;
+    const c = 3 * s.cols + 4, X = 4 * CHUNK + 5, Y = 3 * CHUNK + 5, z = s.height[Y * s.width + X]!;
+    let asked: { x0: number; y0: number; x1: number; y1: number } | null = null;
+    const release: Array<() => void> = [];
+    b.remote = { ask: (rect) => { asked = rect; const o = renderRect(b, rect); let ready = false; release.push(() => { ready = true; }); return { result: () => (ready ? o : null) }; } };
+    s.touch(c);
+    const jobs = rebakeChangedJobs(b, win.view.bakeable().lights).filter((j) => j.key.startsWith('rect:'));
+    expect(jobs.length).toBe(1);
+    const job = jobs[0]!;
+    expect(job.run(Infinity)).toBe(false);
+    expect(asked).not.toBeNull();
+    // (lo de ese recuadro, sin pintar: como lo que entra al correrse la ventana)
+    markPainted(b, asked!, 0);
+    expect(veilMask(b).any).toBe(true);
+    // Mientras se pinta fuera, cambia el trozo: lo que llega es de antes y no se publica ni pinta
+    s.set(X, Y, z + 1, s.get(X, Y, z - 1) || 1);
+    for (const f of release.splice(0)) f();
+    const pub0 = b.published.serial;
+    expect(job.run(Infinity)).toBe(false);
+    expect(b.remoteStats?.stale).toBe(1);
+    expect(b.published.serial).toBe(pub0);
+    expect(veilMask(b).cover.some((t) => t === VEIL_UNPAINTED)).toBe(true);
+    // Lo pedido otra vez, con lo de ahora: se publica y queda pintado
+    expect(job.run(Infinity)).toBe(false);
+    for (const f of release.splice(0)) f();
+    expect(job.run(Infinity)).toBe(true);
+    expect(b.remoteStats?.published).toBe(1);
+    expect(veilMask(b).cover.some((t) => t === VEIL_UNPAINTED)).toBe(false);
   });
 
   it('el velo: tapa de golpe, abre en openFrames cuadros, y sigue a la imagen al correrse la ventana', () => {

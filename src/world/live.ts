@@ -47,9 +47,9 @@ import { StaticVoxels, WorldState, CHUNK, type PreparedSlab } from './state';
 import { BlockGrid, type BlockSet } from './blocks';
 import type { Yaw } from './edit';
 import { generateRegion, type RegionSpec, type GeneratedRegion } from './regiongen';
-import { bakeWorld, bakeWorldJob, shiftBakedJob, rebakeJobs, rebakeChangedJobs, cancelRebakes, chunksInScreen, wrapJob, nearPoint, rectPriority, type RemoteRects, SKY_RAYS, LIGHT_PRIORITY, type Baked, type ShiftJob, type ViewJob, type RebakeShape } from './bake';
+import { bakeWorld, bakeWorldJob, paintFresh, shiftBakedJob, rebakeJobs, rebakeChangedJobs, cancelRebakes, chunksInScreen, wrapJob, nearPoint, rectPriority, type RemoteRects, SKY_RAYS, LIGHT_PRIORITY, type Baked, type ShiftJob, type ViewJob, type RebakeShape } from './bake';
 import { WorldView, ViewCamera, type Quarter, type WorldViewOptions } from './view';
-import { veilState, markVeil, markVeilAll, VEIL_READY, VEIL_MISSING, VEIL_UNBAKED } from './veil';
+import { veilState, markVeil, markVeilAll, VEIL_UNBAKED, VEIL_MISSING } from './veil';
 import type { WaterLayer } from './water';
 
 export type Trozo = readonly [number, number];
@@ -231,10 +231,9 @@ export class LiveWindow {
       // (lo que se ve primero: el giro que se enseña, el 0; los demás de quarters, enteros)
       const baked = q === 0 && opts.bakeFirst === 'view' && opts.viewport && opts.preload !== 'queue' ? this.bakeCore(view) : bakeWorld(view.bakeable(), { topZ: this.store.zMax + 1, ...(opts.bake ?? {}) });
       this.views.set(q, { view, baked });
-      // El velo de carga: con la carga por la cola, nada escrito aún; con bakeFirst, lo de fuera del núcleo por hornear
+      // El velo de carga: con la carga por la cola, nada escrito aún (con bakeFirst, lo de fuera del núcleo está sin pintar)
       veilState(baked);
       if (opts.preload === 'queue') markVeilAll(baked, VEIL_MISSING);
-      else if (q === 0 && opts.bakeFirst === 'view' && opts.viewport) markVeilAll(baked, VEIL_UNBAKED);
     }
     this.startup.bakeMs = Math.round(performance.now() - t1);
   }
@@ -277,6 +276,8 @@ export class LiveWindow {
     for (const c of core) { const x = (c % vs.cols) * CHUNK, y = Math.floor(c / vs.cols) * CHUNK; X0 = Math.min(X0, x); Y0 = Math.min(Y0, y); X1 = Math.max(X1, x + CHUNK); Y1 = Math.max(Y1, y + CHUNK); }
     const R = 64, lights = view.lights.filter((l) => l.x > X0 - R && l.x < X1 + R && l.y > Y0 - R && l.y < Y1 + R);
     const boxes = boxesOf(core);
+    // (lo que tapan los trozos, sin pintar hasta que se publique: el núcleo ahora, lo demás en la cola)
+    paintFresh(baked, boxesOf(Array.from({ length: n }, (_, c) => c)));
     for (const j of rebakeJobs(baked, core, lights, boxes, this.o.rebake ?? { band: 16, rows: 64, merge: true }, clip)) while (!j.run(Infinity));
     // Lo que queda fuera (o en el borde del recorte: su contorno puede quedar mal), para la cola
     const inCore = new Set(chunksInScreen(baked, { x0: clip.x0 + 2, y0: clip.y0 + 2, x1: clip.x1 - 2, y1: clip.y1 - 2 }, boxes, true).filter((c) => core.includes(c)));
@@ -474,6 +475,9 @@ export class LiveWindow {
           const R = 64, lights = view.lights.filter((l) => l.x > X0 - R && l.x < X1 + R && l.y > Y0 - R && l.y < Y1 + R);
           // (las cajas, de lo copiado: lo que haya cambiado desde que se eligió el núcleo, también)
           const boxes = boxesOf(vs, false, core);
+          // (lo que tapan los trozos, con lo que hay en el mundo (la copia aún no tiene lo de fuera del núcleo), sin pintar hasta
+          // que se publique: el núcleo ahora, lo demás en la cola)
+          paintFresh(baked, boxesOf(src, true, Array.from({ length: n }, (_, c) => c)));
           // (con quien pinta fuera: el núcleo también, aunque aún no se vea; si el giro se deja, lo pedido se cancela)
           const r = this.remoteFor?.(baked, { urgent: true });
           if (r) baked.remote = r;
@@ -512,10 +516,8 @@ export class LiveWindow {
       this.views.set(q, { view, baked });
       this.quarter = q;
       this.turnNear = true;
-      // El velo de carga del giro nuevo: el núcleo listo; lo demás, sin hacer hasta que turn-rest lo copie y lo marque (y
-      // lo que la ventana aún no escribió, sin generar)
-      markVeilAll(baked, VEIL_MISSING);
-      markVeil(baked, inCore, VEIL_READY);
+      // El velo de carga del giro nuevo: lo que la ventana aún no escribió, sin generar. Lo demás lo dice lo pintado: lo que
+      // publicó el núcleo, pintado; lo de fuera, sin pintar hasta que la cola lo publique
       for (let ty = this.ty0; ty < this.ty0 + this.o.ny; ty++) for (let tx = this.tx0; tx < this.tx0 + this.o.nx; tx++) {
         if (!this.loaded.has(`${tx},${ty}`)) markVeil(baked, this.trozoChunks(view, baked, [tx, ty]), VEIL_MISSING);
       }
@@ -546,7 +548,6 @@ export class LiveWindow {
           const c = rest[r]!;
           if (rotated && !first.has(c)) rotated.copyRotatedChunk(src, q, toWorld(c));
           vs.touch(c);
-          if (this.loadedView(view, c)) markVeil(baked, [c], VEIL_UNBAKED, VEIL_MISSING);
         }
         if (this.turnRest?.q === q) this.turnRest = null;
         this.pendingRebake = true;
@@ -584,12 +585,6 @@ export class LiveWindow {
     const Y0 = Math.max(0, Math.floor(Math.min(p0y, p1y) / CHUNK)), Y1 = Math.min(src.rows - 1, Math.floor(Math.max(p0y, p1y) / CHUNK));
     for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) out.push(y * src.cols + x);
     return out;
-  }
-  // ¿Está escrito el trozo del mundo donde cae el trozo de vóxeles c de la fuente de view?
-  private loadedView(view: WorldView, c: number): boolean {
-    const cols = view.static.cols, [x, y] = view.camera.cellToWorld((c % cols) * CHUNK, Math.floor(c / cols) * CHUNK);
-    const [wx, wy] = this.toWorld(x, y);
-    return this.isLoaded(this.trozoOf(wx, wy));
   }
   // El velo de carga al escribirse el trozo t: en cada giro, de sin generar a sin hornear (las copias giradas se ponen al
   // día antes: si no, el trozo quedaría listo sin que su copia hubiera cambiado)

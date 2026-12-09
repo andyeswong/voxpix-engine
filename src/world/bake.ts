@@ -110,6 +110,73 @@ export interface Baked {
   shifting?: boolean;
   // El velo de carga (veil.ts): por trozo de vóxeles, 0 listo, 1 sin generar, 2 sin hornear. Se corre con la imagen
   veilState?: VeilState;
+  // Lo pintado de la imagen (paintOf): sin él, todo (bakeWorld)
+  painted?: Painted;
+}
+
+// Lo pintado de la imagen, por píxel: 0 lo que aún no se ha publicado en una imagen que se hace por partes (bakeWorldJob, y
+// en LiveWindow el giro nuevo y bakeFirst: paintFresh), 1 lo demás. Se pinta al publicar un recuadro o una banda del
+// horneado por partes. Picar, las luces y el cielo no lo tocan: lo pintado sigue valiendo hasta que se repinta. (Lo que
+// falta porque los trozos aún se generan, o lo que entra al correrse la ventana, lo tapa aparte el velo, por trozo: veil.ts) Por baldosa de PAINT_TILE, cuántos píxeles pintados: el velo tapa las que no
+// están enteras. serial cambia con cualquier cambio
+export const PAINT_TILE = 16;
+export interface Painted { px: Uint8Array; n: Uint16Array; cols: number; serial: number }
+function newPainted(W: number, H: number, full: boolean): Painted {
+  const cols = Math.ceil(W / PAINT_TILE), rows = Math.ceil(H / PAINT_TILE), n = new Uint16Array(cols * rows);
+  if (full) for (let ty = 0; ty < rows; ty++) for (let tx = 0; tx < cols; tx++) n[ty * cols + tx] = paintTileArea(W, H, tx, ty);
+  return { px: new Uint8Array(W * H).fill(full ? 1 : 0), n, cols, serial: 0 };
+}
+// Los píxeles de la baldosa (tx, ty) dentro de la imagen
+export function paintTileArea(W: number, H: number, tx: number, ty: number): number {
+  return (Math.min(W, (tx + 1) * PAINT_TILE) - tx * PAINT_TILE) * (Math.min(H, (ty + 1) * PAINT_TILE) - ty * PAINT_TILE);
+}
+// Lo pintado de b (lo crea entero la primera vez: un horneado sin él está todo pintado)
+export function paintOf(b: Baked): Painted {
+  const p = b.painted;
+  if (p && p.px.length === b.width * b.height) return p;
+  return (b.painted = newPainted(b.width, b.height, true));
+}
+// Una imagen nueva que se pinta por partes (un giro, bakeFirst): sin pintar lo que tapan los trozos de boxes (por trozo, su
+// caja con lo que hay: la huella de chunkRect, la misma que repinta su recuadro), y pintado lo demás (el fondo, que ningún
+// trozo tapa: ningún recuadro lo publicará). Lo hace por columnas de trozos, uniendo los tramos de filas
+export function paintFresh(b: Baked, boxes: ReadonlyMap<number, Box3>): void {
+  const W = b.width, H = b.height, p = (b.painted = newPainted(W, H, true)), px = p.px, n = p.n, cols = p.cols;
+  const byX = new Map<string, Array<[number, number]>>();
+  for (const [c, k] of boxes) {
+    const { rect } = chunkRect(b, [c], new Map([[c, k]]));
+    if (rect.x0 > rect.x1 || rect.y0 > rect.y1) continue;
+    const kx = `${rect.x0},${rect.x1}`, l = byX.get(kx);
+    if (l) l.push([rect.y0, rect.y1]); else byX.set(kx, [[rect.y0, rect.y1]]);
+  }
+  for (const [kx, l] of byX) {
+    const [x0, x1] = kx.split(',').map(Number) as [number, number];
+    l.sort((u, v) => u[0] - v[0]);
+    let a = -1, z = -2;
+    const fill = () => { for (let y = Math.max(0, a); y <= Math.min(H - 1, z); y++) px.fill(0, y * W + x0, y * W + x1 + 1); };
+    for (const [y0, y1] of l) { if (y0 > z + 1) { if (z >= a) fill(); a = y0; z = y1; } else z = Math.max(z, y1); }
+    if (z >= a) fill();
+  }
+  n.fill(0);
+  for (let y = 0; y < H; y++) {
+    const o = y * W, tr = Math.floor(y / PAINT_TILE) * cols;
+    for (let x = 0; x < W; x++) if (px[o + x]) { const t = tr + Math.floor(x / PAINT_TILE); n[t] = n[t]! + 1; }
+  }
+}
+// Marca el recuadro de la imagen como pintado (v = 1) o sin pintar (v = 0)
+export function markPainted(b: Baked, r: ScreenRect, v: 0 | 1): void {
+  const p = paintOf(b), W = b.width, px = p.px, n = p.n, cols = p.cols;
+  const x0 = Math.max(0, r.x0), x1 = Math.min(W - 1, r.x1), y0 = Math.max(0, r.y0), y1 = Math.min(b.height - 1, r.y1);
+  let any = false;
+  for (let y = y0; y <= y1; y++) {
+    const o = y * W, tr = Math.floor(y / PAINT_TILE) * cols;
+    for (let x = x0; x <= x1; x++) {
+      if (px[o + x] === v) continue;
+      px[o + x] = v; any = true;
+      const t = tr + Math.floor(x / PAINT_TILE);
+      n[t] = v ? n[t]! + 1 : n[t]! - 1;
+    }
+  }
+  if (any) p.serial++;
 }
 
 // Lo mínimo que necesita el horneado de un mundo
@@ -239,6 +306,7 @@ export function bakeWorldJob(world: Bakeable, opts: Parameters<typeof bakeWorld>
     options, cam: camera(options), lights: [], version: cutVersion(world.model), ms: { render: 0, light: 0 },
     source: world.model, occ: new Uint8Array(0), topZ,
     published: { serial: 0, rects: [] },
+    painted: newPainted(W, H, false),
     ...(opts.sky ? { sky: new Uint8Array(W * H) } : {}),
     ...(opts.warmExposure !== false ? { exposurePending: true } : {}),
   };
@@ -301,7 +369,7 @@ export function bakeWorldJob(world: Bakeable, opts: Parameters<typeof bakeWorld>
           const ms = performance.now() - t, rate = ms / cost;
           msPerFace = msPerFace < 0 ? rate : msPerFace * 0.7 + rate * 0.3;
           b.ms.render += ms;
-          if (col > rect.x1) imageDone = !nextBand();
+          if (col > rect.x1) { markPainted(b, rect, 1); imageDone = !nextBand(); }
         } else if (skyRow < H) {
           // El cielo, por filas (lee la cara de cada píxel: después de la imagen): una fila (la primera, para medir), y las
           // que quepan según sus píxeles con algo. Por filas a secas, las de arriba (casi vacías) daban una medida que en
@@ -875,6 +943,8 @@ function renderColumns(b: Baked, r: ScreenRect, buf: RectBuffers, c0: number, c1
 }
 
 // changed (opcional, buf.w x buf.h): se marca 1 donde cambió qué vóxel o qué cara se ve
+// (lo publicado queda pintado; con recorte, también su borde, cuyo contorno puede quedar mal: está fuera de lo que se ve, y
+// un contorno de antes no es negro)
 function publishRect(b: Baked, r: ScreenRect, buf: RectBuffers, changed?: Uint8Array): void {
   // Fila a fila con set (una copia de memoria por array y fila; antes, píxel a píxel: ~8 ms a 6x por recuadro del worker)
   const w = buf.w;
@@ -888,6 +958,7 @@ function publishRect(b: Baked, r: ScreenRect, buf: RectBuffers, changed?: Uint8A
   }
   const pub = b.published;
   pushPublished(b, { serial: ++pub.serial, ...r });
+  markPainted(b, r, 1);
 }
 // (256: el worker entrega en ráfagas, y con 32 una de recuadros lejanos dejaba sin saber qué había cambiado cerca: en
 // viva ?seccion=48&rafaga=40, 48-57 cuadros con franjas viejas estando quieta y ~2200 franjas pintadas, contra 1 y ~1700)
@@ -1904,7 +1975,7 @@ export interface ShiftJob {
   commit(): void;
 }
 
-type ImageBuffers = { rgba: Uint8ClampedArray<ArrayBuffer>; depth: Float32Array; face: Int8Array; pick: Float64Array; sky: Uint8Array | undefined };
+type ImageBuffers = { rgba: Uint8ClampedArray<ArrayBuffer>; depth: Float32Array; face: Int8Array; pick: Float64Array; sky: Uint8Array | undefined; painted: Painted };
 const BACK = new WeakMap<Baked, ImageBuffers>();
 
 // opts.onSwitch: se llama en el cambio, con los vóxeles y la imagen ya corridos, para correr en el mismo momento lo que va
@@ -1924,9 +1995,18 @@ export function shiftBakedJob(b: Baked, dcx: number, dcy: number, opts: { band?:
   // El búfer de atrás: el de la imagen de antes del último cambio, si lo hay (se turnan)
   let back = BACK.get(b);
   if (!back || back.rgba.length !== b.rgba.length) {
-    back = { rgba: new Uint8ClampedArray(W * H * 4), depth: new Float32Array(W * H), face: new Int8Array(W * H), pick: new Float64Array(W * H), sky: b.sky ? new Uint8Array(W * H) : undefined };
+    back = { rgba: new Uint8ClampedArray(W * H * 4), depth: new Float32Array(W * H), face: new Int8Array(W * H), pick: new Float64Array(W * H), sky: b.sky ? new Uint8Array(W * H) : undefined, painted: newPainted(W, H, false) };
   }
   const bk = back;
+  // Lo pintado se corre con la imagen, en el búfer de atrás, con sus cuentas por baldosa puestas al día píxel a píxel. Lo que
+  // entra y lo borrado quedan pintados: es fondo, y lo que falta ahí lo tapa el velo por trozo (sin generar, sin hornear)
+  const pk = bk.painted.px, pkn = bk.painted.n, pcols = bk.painted.cols;
+  const setPk = (i: number, x: number, y: number, v: number) => {
+    if (pk[i] === v) return;
+    pk[i] = v;
+    const t = Math.floor(y / PAINT_TILE) * pcols + Math.floor(x / PAINT_TILE);
+    pkn[t] = v ? pkn[t]! + 1 : pkn[t]! - 1;
+  };
   const gone = new Uint8Array(W * H);
   // La caja de lo borrado (vóxeles que salieron y su contorno), en la imagen nueva: se publica para las copias
   let gx0 = W, gy0 = H, gx1 = -1, gy1 = -1;
@@ -1938,7 +2018,7 @@ export function shiftBakedJob(b: Baked, dcx: number, dcy: number, opts: { band?:
   // y lo de vóxeles que salieron borrado)
   // (x0..x1: solo esas columnas; la recopia de un recuadro publicado no rehace filas enteras)
   const copyRows = (y0: number, y1: number, x0 = 0, x1 = W - 1) => {
-    const { DX, rows, dd, dk } = P, sw = s.width, sd = s.depth;
+    const { DX, rows, dd, dk } = P, sw = s.width, sd = s.depth, fp = paintOf(b).px;
     x0 = Math.max(0, x0); x1 = Math.min(W - 1, x1);
     for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) {
       const sy = y - rows, o = y * W;
@@ -1948,6 +2028,7 @@ export function shiftBakedJob(b: Baked, dcx: number, dcy: number, opts: { band?:
         if (sy < 0 || sy >= H || sx < 0 || sx >= W) {
           bk.rgba[i * 4] = 0; bk.rgba[i * 4 + 1] = 0; bk.rgba[i * 4 + 2] = 0; bk.rgba[i * 4 + 3] = 0;
           bk.depth[i] = Infinity; bk.face[i] = -1; bk.pick[i] = NaN; if (bk.sky) bk.sky[i] = SKY_RAYS;
+          setPk(i, x, y, 1);
           continue;
         }
         const si = sy * W + sx;
@@ -1961,6 +2042,7 @@ export function shiftBakedJob(b: Baked, dcx: number, dcy: number, opts: { band?:
         if (out) {
           bk.rgba[i * 4] = 0; bk.rgba[i * 4 + 1] = 0; bk.rgba[i * 4 + 2] = 0; bk.rgba[i * 4 + 3] = 0;
           bk.depth[i] = Infinity; bk.face[i] = -1; if (bk.sky) bk.sky[i] = SKY_RAYS; gone[i] = 1; mark(x, y);
+          setPk(i, x, y, 1);
           continue;
         }
         bk.rgba[i * 4] = b.rgba[si * 4]!; bk.rgba[i * 4 + 1] = b.rgba[si * 4 + 1]!; bk.rgba[i * 4 + 2] = b.rgba[si * 4 + 2]!; bk.rgba[i * 4 + 3] = b.rgba[si * 4 + 3]!;
@@ -1968,6 +2050,7 @@ export function shiftBakedJob(b: Baked, dcx: number, dcy: number, opts: { band?:
         bk.depth[i] = d === Infinity ? d : d - dd;
         bk.face[i] = b.face[si]!;
         if (bk.sky) bk.sky[i] = b.sky![si]!;
+        setPk(i, x, y, fp[si]!);
       }
     }
   };
@@ -1979,6 +2062,7 @@ export function shiftBakedJob(b: Baked, dcx: number, dcy: number, opts: { band?:
       if ((x > 0 && gone[i - 1]) || (x < W - 1 && gone[i + 1]) || (y > 0 && gone[i - W]) || (y < H - 1 && gone[i + W])) {
         bk.rgba[i * 4] = 0; bk.rgba[i * 4 + 1] = 0; bk.rgba[i * 4 + 2] = 0; bk.rgba[i * 4 + 3] = 0;
         bk.depth[i] = Infinity; bk.face[i] = -1; if (bk.sky) bk.sky[i] = SKY_RAYS; mark(x, y);
+        setPk(i, x, y, 1);
       }
     }
   };
@@ -2082,8 +2166,10 @@ export function shiftBakedJob(b: Baked, dcx: number, dcy: number, opts: { band?:
   });
   const swap = () => {
     const { DX, DY, rows } = P;
-    const front: ImageBuffers = { rgba: b.rgba, depth: b.depth, face: b.face, pick: b.pick, sky: b.sky };
+    const fpt = paintOf(b);
+    const front: ImageBuffers = { rgba: b.rgba, depth: b.depth, face: b.face, pick: b.pick, sky: b.sky, painted: fpt };
     b.rgba = bk.rgba; b.depth = bk.depth; b.face = bk.face; b.pick = bk.pick; if (bk.sky) b.sky = bk.sky;
+    b.painted = bk.painted; bk.painted.serial = fpt.serial + 1;
     BACK.set(b, front);
     shiftLights(b, DX, DY, rows);
     b.published.serial += 2;

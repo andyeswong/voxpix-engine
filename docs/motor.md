@@ -2000,12 +2000,29 @@ compositor.frame(rs, win.baked, { ...opciones, veil: { veil: velo, color: [230, 
 jugador.overVeil = true;                   // su silueta, siempre por delante del velo
 ```
 
-**Qué falta.** Cada trozo de vóxeles (16 x 16) del horneado tiene un estado (`Baked.veilState`): 0 listo, 1 sin
-generar, 2 sin hornear.
+**Qué falta.** Dos cosas, y una baldosa se tapa por cualquiera de ellas.
+
+*Lo pintado de la imagen* (`Baked.painted`, por píxel, con la cuenta de pintados por baldosa). Pintado es lo publicado:
+un recuadro del rehorneado (aquí o del worker, si no llegó caducado) o una banda del horneado por partes. Sin pintar, lo
+que nunca se publicó en una imagen que se hace por partes:
+- `bakeWorldJob` empieza sin nada pintado y se pinta por bandas; `bakeWorld`, todo pintado (sin el campo).
+- `LiveWindow`, en el giro nuevo de `turnTo` y en `bakeFirst: 'view'`, deja sin pintar con `paintFresh(baked, cajas)` la
+  huella de cada trozo con su altura (la de `chunkRect`, la misma que repinta su recuadro) y pintado lo demás (el fondo,
+  que ningún recuadro publicaría). El núcleo publica lo que se ve antes del cambio: en el cuadro del cambio no se tapa
+  nada de lo que se ve. Lo de fuera queda sin pintar hasta que la cola lo publica. (Antes el giro marcaba todo sin generar
+  salvo el núcleo, y un trozo sin generar tapa hasta `topZ`: el velo tapaba ~86 % de la pantalla ya pintada, ~6 s.)
+- Con recorte (`rebakeJobs(..., clip)`), lo publicado queda pintado entero, también el borde del recorte, cuyo contorno
+  puede quedar mal un rato: está fuera de lo que se ve y un contorno de antes no es negro.
+- Al correrse la ventana lo pintado se corre con la imagen; lo que entra y lo borrado quedan pintados (es fondo; lo que
+  falta ahí lo tapan los estados de abajo).
+- Picar, las luces, el cielo o la cola pendiente no lo tocan: lo pintado se ve hasta que se repinta.
+- `markPainted(baked, recuadro, 0 | 1)` para quien lo lleve a mano; `paintOf(baked)` lo da (todo pintado si no había).
+
+*Los trozos que aún se generan.* Cada trozo de vóxeles (16 x 16) del horneado tiene un estado (`Baked.veilState`): 0
+listo, 1 sin generar, 2 sin hornear.
 - `LiveWindow` lo lleva sola. Lo que entra al correrse la ventana entra sin generar (lo corre `shiftBakedJob` con la
   imagen). Al escribirse un trozo, sus trozos de vóxeles pasan a sin hornear, en todos los giros. La carga por la cola
-  (`preload: 'queue'`) empieza con todo sin generar; `bakeFirst: 'view'`, con lo de fuera del núcleo sin hornear;
-  girar con fundido (`turnTo`) deja el núcleo listo y lo demás sin hacer hasta que `turn-rest` lo marca.
+  (`preload: 'queue'`) empieza con todo sin generar; en el giro, lo que la ventana aún no escribió, sin generar.
 - Al correrse, lo borrado (los vóxeles que salen y su contorno) deja a la vista lo que tenían detrás sin pintar hasta
   el rehorneado del borde nuevo. Los trozos listos cuyo recuadro de pantalla toca lo borrado pasan a sin hornear.
 - Uno sin hornear queda listo cuando no le queda nada por pintar: ni cambios sin encolar
@@ -2014,21 +2031,25 @@ generar, 2 sin hornear.
 - Lo editado (picar, poner) no pasa nunca por aquí: ya estaba listo, y no sale velo por cavar.
 - Quien no use `LiveWindow` lo apunta con `markVeil(baked, trozos, estado, soloDesde?)` o `markVeilAll`.
 
-**La máscara.** `veilMask(baked)` da por baldosa de `VEIL_TILE` (16) píxeles de la imagen 0, 1 o 2. Cada trozo que
-falta tapa su recuadro de pantalla: el trozo con la altura de lo que tiene, o hasta `topZ` si está sin generar.
+**La máscara.** `veilMask(baked)` da por baldosa de `VEIL_TILE` (16, el `PAINT_TILE` de lo pintado) píxeles de la imagen
+0, 1 (sin generar), 2 (sin hornear) o 3 (`VEIL_UNPAINTED`: no entera pintada). Cada trozo que falta tapa su recuadro de
+pantalla: el trozo con la altura de lo que tiene, o hasta `topZ` si está sin generar.
 - Los estados se resuelven solo si cambió algo que puede dejar listo un trozo: el estado, lo publicado, la cola, la
   versión del horneado o un corrimiento. Escribir vóxeles no deja listo nada, así que el reloj de los vóxeles no cuenta.
 - Las baldosas van por cuentas: cuántos trozos sin generar y cuántos sin hornear tapan cada una. Al cambiar el estado o
   la altura de un trozo se quita lo suyo de antes y se pone lo de ahora. Van por índice de trozo y en la posición de ese
   índice, así que tras un corrimiento siguen cuadrando sin rehacerlas.
 - La altura de cada trozo se mide una vez por versión de datos.
+- Lo pintado entra con su número de serie: si cambia, se rehacen las baldosas (una pasada por baldosa, sin mirar píxeles).
 - Un cuadro sin cambios devuelve la misma máscara sin recorrer nada ni pedir memoria.
 
 **El velo.** `Veil.step(baked)`, una vez por cuadro. Por baldosa, `amount` (0..255):
 - una tapada sube a 255 de golpe;
 - una que queda lista baja a 0 en `openFrames` cuadros.
 
-`Veil.step(baked, hold)`: con `hold` (un recuadro de la imagen), lo tapado dentro se queda tapado y lo ya abierto, abierto.
+`Veil.step(baked, hold)`: con `hold` (un recuadro de la imagen), lo tapado dentro se queda tapado y lo ya abierto, abierto;
+con una imagen nueva (un giro), lo de dentro empieza tapado aunque la imagen esté pintada (la sección es otra capa: lo
+pintado de la imagen no sabe de sus franjas).
 Es para la caja de la sección: `hold = pintor.missingBox()` (`SectionPainter`) es su recuadro mientras le falte alguna
 franja por pintar, y `null` cuando están todas. Así el velo no la abre a medias (se veía el fondo de la cueva en lo
 pintado junto a lo que faltaba).
